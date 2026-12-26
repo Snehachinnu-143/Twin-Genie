@@ -228,6 +228,7 @@ function containsIngredient(text, term) {
   if (!source || !target) return false;
 
   const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
   return new RegExp(`(^| )${escaped}( |$)`, "i").test(source);
 }
 
@@ -254,50 +255,61 @@ function getDishAllergens(dish) {
 
   return values
     .map((item) => {
-      if (typeof item === "string") return normalizeAllergen(item);
+      if (typeof item === "string") {
+        return normalizeAllergen(item);
+      }
 
       return normalizeAllergen(
-        item?.name || item?.type || item?.allergen || item?.ingredient
+        item?.name ||
+        item?.type ||
+        item?.allergen ||
+        item?.ingredient
       );
     })
     .filter(Boolean);
 }
+
+// --------------------------------------------------
+// CHECK ONLY ALLERGIES SELECTED BY THE USER
+// --------------------------------------------------
 
 function getAllergyStatus(dish, profile) {
   const userAllergens = (profile?.allergens || [])
     .map(normalizeAllergen)
     .filter(Boolean);
 
-  if (!userAllergens.length) {
+  if (userAllergens.length === 0) {
     return {
       status: "Not configured",
       conflicts: [],
-      message: "No personal allergens have been configured.",
+      message: "No allergies selected. This dish is not blocked by Allergy Guardian.",
     };
   }
 
-  const dishAllergens = getDishAllergens(dish);
+  const dishIngredients = getDishAllergens(dish);
   const conflicts = [];
 
-  for (const userAllergen of userAllergens) {
+  for (const selectedAllergen of userAllergens) {
     const relatedTerms =
-      ALLERGEN_ALIASES[userAllergen] || [userAllergen];
+      ALLERGEN_ALIASES[selectedAllergen] || [selectedAllergen];
 
-    const matched = dishAllergens.some((dishItem) =>
+    const matched = dishIngredients.some((ingredient) =>
       relatedTerms.some((term) =>
-        containsIngredient(dishItem, term) ||
-        containsIngredient(term, dishItem)
+        containsIngredient(ingredient, term)
       )
     );
 
-    if (matched) conflicts.push(userAllergen);
+    if (matched) {
+      conflicts.push(selectedAllergen);
+    }
   }
 
   if (conflicts.length > 0) {
     return {
       status: "Conflict",
       conflicts,
-      message: "This dish lists an allergen from your allergy profile.",
+      message:
+        `This dish contains an ingredient matching your selected allergy: ${conflicts.join(", ")}.`,
     };
   }
 
@@ -305,39 +317,50 @@ function getAllergyStatus(dish, profile) {
     status: "Unverified",
     conflicts: [],
     message:
-      "No matching allergen was found in the available data. Ingredient completeness and kitchen cross-contact have not been confirmed.",
+      "No selected allergen was found in the available data. Ingredient completeness and kitchen cross-contact have not been confirmed.",
   };
 }
 
+// --------------------------------------------------
+// CART ALLERGY CHECK
+// --------------------------------------------------
+
 function checkAllergyForCart(dish, profile) {
-  if (!profile?.allergens?.length) {
-    return { allowed: true, allergy: null };
+  const selectedAllergens = (profile?.allergens || [])
+    .map(normalizeAllergen)
+    .filter(Boolean);
+
+  // No allergy selected: allow the dish.
+  if (selectedAllergens.length === 0) {
+    return {
+      allowed: true,
+      allergy: {
+        status: "Not configured",
+        conflicts: [],
+        message: "No personal allergies selected.",
+      },
+      warning: null,
+    };
   }
 
   const allergy = getAllergyStatus(dish, profile);
 
+  // Block only when a selected allergy matches.
   if (allergy.status === "Conflict") {
     return {
       allowed: false,
       allergy,
-      error: `Allergy conflict: ${dish.name} lists an allergen in your profile.`,
-    };
-  }
-
-  if (profile.severity === "severe") {
-    return {
-      allowed: false,
-      allergy,
       error:
-        `This dish is unverified. With severe allergies, ${dish.name} cannot be added to your cart.`,
+        `Allergy conflict: ${dish.name} contains an ingredient matching your selected allergy.`,
     };
   }
 
+  // Unverified ingredients are a warning, not a block.
   return {
     allowed: true,
     allergy,
     warning:
-      "Allergen absence and cross-contact safety are not verified. Contact the restaurant before ordering.",
+      "No selected allergen was found in the available data. Please verify ingredients and kitchen cross-contact with the restaurant.",
   };
 }
 
@@ -346,18 +369,24 @@ function checkAllergyForCart(dish, profile) {
 // --------------------------------------------------
 
 app.get("/api/allergies/:userId", (req, res) => {
-  res.json({ profile: getAllergyProfile(req.params.userId) });
+  res.json({
+    profile: getAllergyProfile(req.params.userId),
+  });
 });
 
 app.put("/api/allergies/:userId", (req, res) => {
   const { allergens, severity, avoidTraceAmounts } = req.body;
 
   if (!Array.isArray(allergens)) {
-    return res.status(400).json({ error: "Allergens must be an array." });
+    return res.status(400).json({
+      error: "Allergens must be an array.",
+    });
   }
 
   if (!["mild", "moderate", "severe"].includes(severity)) {
-    return res.status(400).json({ error: "Invalid allergy severity." });
+    return res.status(400).json({
+      error: "Invalid allergy severity.",
+    });
   }
 
   const cleanAllergens = [];
@@ -483,7 +512,10 @@ app.get("/api/restaurants", (req, res) => {
         ) return false;
 
         const distance = calculateDistance(
-          userLat, userLng, restaurantLat, restaurantLng
+          userLat,
+          userLng,
+          restaurantLat,
+          restaurantLng
         );
 
         if (distance > radiusKm) return false;
@@ -534,6 +566,7 @@ app.get("/api/restaurants", (req, res) => {
     });
   } catch (error) {
     console.error("Restaurant search error:", error);
+
     res.status(500).json({
       error: "Unable to search restaurants",
       restaurants: [],
@@ -548,7 +581,9 @@ app.get("/api/restaurants/:id", (req, res) => {
   );
 
   if (!restaurant) {
-    return res.status(404).json({ error: "Restaurant not found" });
+    return res.status(404).json({
+      error: "Restaurant not found",
+    });
   }
 
   res.json(restaurant);
@@ -560,14 +595,20 @@ app.get("/api/restaurants/:id/menu", (req, res) => {
   );
 
   if (!restaurant) {
-    return res.status(404).json({ error: "Restaurant not found" });
+    return res.status(404).json({
+      error: "Restaurant not found",
+    });
   }
 
   const menu = dishes.filter(
     (d) => String(d.restaurant_id) === String(restaurant.id)
   );
 
-  res.json({ restaurant, dishes: menu, total: menu.length });
+  res.json({
+    restaurant,
+    dishes: menu,
+    total: menu.length,
+  });
 });
 
 // --------------------------------------------------
@@ -606,7 +647,6 @@ function findIngredientMatches(message, userId) {
   const query = normalizeAllergen(message);
   const foundTerms = new Set();
 
-  // Detect known ingredients and allergens in the user's request.
   for (const [key, aliases] of Object.entries(ALLERGEN_ALIASES)) {
     if (containsIngredient(query, key)) {
       foundTerms.add(key);
@@ -619,7 +659,6 @@ function findIngredientMatches(message, userId) {
     }
   }
 
-  // Add custom allergens saved by the user.
   const profile = getAllergyProfile(userId);
 
   for (const allergen of profile.allergens || []) {
@@ -628,7 +667,6 @@ function findIngredientMatches(message, userId) {
     }
   }
 
-  // Ignore general request words.
   const ignored = new Set([
     "dish", "dishes", "food", "containing", "contains",
     "with", "without", "find", "show", "give", "me",
@@ -647,7 +685,9 @@ function findIngredientMatches(message, userId) {
   for (const word of words) {
     if (
       Object.prototype.hasOwnProperty.call(ALLERGEN_ALIASES, word) ||
-      Object.values(ALLERGEN_ALIASES).some((list) => list.includes(word))
+      Object.values(ALLERGEN_ALIASES).some((list) =>
+        list.includes(word)
+      )
     ) {
       foundTerms.add(word);
     }
@@ -712,7 +752,9 @@ app.get("/api/dishes", (req, res) => {
       : DEFAULT_MAX_PRICE;
 
     if (!Number.isFinite(maximum) || maximum < 0) {
-      return res.status(400).json({ error: "Invalid maximum price" });
+      return res.status(400).json({
+        error: "Invalid maximum price",
+      });
     }
 
     results = results.filter((dish) => {
@@ -734,7 +776,9 @@ app.get("/api/dishes", (req, res) => {
       const spice = Number(spice_level);
 
       if (!Number.isFinite(spice)) {
-        return res.status(400).json({ error: "Invalid spice level" });
+        return res.status(400).json({
+          error: "Invalid spice level",
+        });
       }
 
       results = results.filter((d) => Number(d.spice_level) >= spice);
@@ -784,15 +828,22 @@ app.get("/api/dishes", (req, res) => {
     res.json(results);
   } catch (error) {
     console.error("Dish search error:", error);
-    res.status(500).json({ error: "Unable to search dishes" });
+
+    res.status(500).json({
+      error: "Unable to search dishes",
+    });
   }
 });
 
 app.get("/api/dishes/:id", (req, res) => {
-  const dish = dishes.find((d) => String(d.id) === String(req.params.id));
+  const dish = dishes.find(
+    (d) => String(d.id) === String(req.params.id)
+  );
 
   if (!dish) {
-    return res.status(404).json({ error: "Dish not found" });
+    return res.status(404).json({
+      error: "Dish not found",
+    });
   }
 
   const userId = req.query.userId;
@@ -837,9 +888,16 @@ app.get("/api/cart/:userId", (req, res) => {
     };
   }).filter(Boolean);
 
-  const total = items.reduce((sum, item) => sum + item.subtotal, 0);
+  const total = items.reduce(
+    (sum, item) => sum + item.subtotal,
+    0
+  );
 
-  res.json({ userId, items, total });
+  res.json({
+    userId,
+    items,
+    total,
+  });
 });
 
 app.post("/api/cart/:userId/add", (req, res) => {
@@ -852,10 +910,14 @@ app.post("/api/cart/:userId/add", (req, res) => {
     });
   }
 
-  const dish = dishes.find((d) => String(d.id) === String(dish_id));
+  const dish = dishes.find(
+    (d) => String(d.id) === String(dish_id)
+  );
 
   if (!dish) {
-    return res.status(404).json({ error: "Dish not found" });
+    return res.status(404).json({
+      error: "Dish not found",
+    });
   }
 
   const restaurant = restaurants.find(
@@ -901,7 +963,9 @@ app.post("/api/cart/:userId/add", (req, res) => {
 
   if (existing) {
     if (existing.quantity + quantity > 20) {
-      return res.status(400).json({ error: "Maximum quantity is 20" });
+      return res.status(400).json({
+        error: "Maximum quantity is 20",
+      });
     }
 
     existing.quantity += quantity;
@@ -930,18 +994,25 @@ app.put("/api/cart/:userId/update", (req, res) => {
   }
 
   const cart = carts.get(userId) || [];
+
   const item = cart.find(
     (i) => String(i.dish_id) === String(dish_id)
   );
 
   if (!item) {
-    return res.status(404).json({ error: "Cart item not found" });
+    return res.status(404).json({
+      error: "Cart item not found",
+    });
   }
 
-  const dish = dishes.find((d) => String(d.id) === String(dish_id));
+  const dish = dishes.find(
+    (d) => String(d.id) === String(dish_id)
+  );
 
   if (!dish) {
-    return res.status(404).json({ error: "Dish not found" });
+    return res.status(404).json({
+      error: "Dish not found",
+    });
   }
 
   const profile = getAllergyProfile(userId);
@@ -974,7 +1045,10 @@ app.delete("/api/cart/:userId/remove/:dishId", (req, res) => {
 
   carts.set(req.params.userId, updated);
 
-  res.json({ message: "Item removed", cart: updated });
+  res.json({
+    message: "Item removed",
+    cart: updated,
+  });
 });
 
 // --------------------------------------------------
@@ -1044,7 +1118,11 @@ function getLocalFoodFallback(message, userId = DEFAULT_USER_ID) {
     return { dish, score };
   })
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || Number(a.dish.price) - Number(b.dish.price))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(a.dish.price) - Number(b.dish.price)
+    )
     .slice(0, 6);
 
   if (matches.length > 0) {
@@ -1059,7 +1137,9 @@ function getLocalFoodFallback(message, userId = DEFAULT_USER_ID) {
 
       return (
         `• ${dish.name} — ₹${dish.price}` +
-        (restaurant ? ` | ${restaurant.name}, ${restaurant.city}` : "") +
+        (restaurant
+          ? ` | ${restaurant.name}, ${restaurant.city}`
+          : "") +
         (allergy ? ` | Allergy: ${allergy.status}` : "")
       );
     });
@@ -1105,11 +1185,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // IMPORTANT:
-    // Search the local dataset BEFORE asking the AI.
-    // This prevents the AI from replying with generic questions
-    // when the user explicitly asks for an ingredient-based dish.
-
+    // Search the local dataset before asking the AI.
     const ingredientSearch = findIngredientMatches(message, userId);
 
     if (ingredientSearch) {
@@ -1140,7 +1216,6 @@ app.post("/api/chat", async (req, res) => {
     }
 
     // MCP tools for other food-related requests.
-
     try {
       mcpClient = await connectToMCP(userId);
 
@@ -1195,13 +1270,16 @@ app.post("/api/chat", async (req, res) => {
           messages.push(assistantMessage);
 
           for (const toolCall of assistantMessage.tool_calls) {
-            let toolResultText = "This service is temporarily unavailable.";
+            let toolResultText =
+              "This service is temporarily unavailable.";
 
             try {
               const toolName = toolCall.function.name;
 
               if (toolName === "place_order") {
-                throw new Error("Order placement requires user confirmation.");
+                throw new Error(
+                  "Order placement requires user confirmation."
+                );
               }
 
               const allowedTool = groqTools.find(
@@ -1319,7 +1397,9 @@ app.post("/api/orders/:userId", (req, res) => {
   const cart = carts.get(userId) || [];
 
   if (cart.length === 0) {
-    return res.status(400).json({ error: "Your cart is empty" });
+    return res.status(400).json({
+      error: "Your cart is empty",
+    });
   }
 
   const items = [];
@@ -1382,10 +1462,16 @@ app.post("/api/orders/:userId", (req, res) => {
   );
 
   if (!restaurant || restaurant.is_open !== true) {
-    return res.status(400).json({ error: "Restaurant is closed" });
+    return res.status(400).json({
+      error: "Restaurant is closed",
+    });
   }
 
-  const total = items.reduce((sum, item) => sum + item.subtotal, 0);
+  const total = items.reduce(
+    (sum, item) => sum + item.subtotal,
+    0
+  );
+
   const orderId = `TWG-${Date.now()}`;
 
   const order = {
@@ -1420,7 +1506,9 @@ app.get("/api/orders/:orderId", (req, res) => {
   const order = orders.get(req.params.orderId);
 
   if (!order) {
-    return res.status(404).json({ error: "Order not found" });
+    return res.status(404).json({
+      error: "Order not found",
+    });
   }
 
   const elapsedSeconds =

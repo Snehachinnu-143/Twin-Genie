@@ -1,4 +1,5 @@
-﻿const express = require("express");
+﻿
+const express = require("express");
 const cors = require("cors");
 const path = require("path");
 require("dotenv").config();
@@ -23,6 +24,12 @@ const groq = process.env.GROQ_API_KEY
   : null;
 
 const GROQ_MODEL = "openai/gpt-oss-20b";
+
+// --------------------------------------------------
+// BUDGET CONFIGURATION
+// --------------------------------------------------
+
+const DEFAULT_MAX_PRICE = 300;
 
 // --------------------------------------------------
 // MCP AUTHENTICATION
@@ -134,16 +141,9 @@ const ALLERGEN_ALIASES = {
     "yoghurt",
   ],
 
-  egg: [
-    "egg",
-    "eggs",
-  ],
+  egg: ["egg", "eggs"],
 
-  soy: [
-    "soy",
-    "soya",
-    "soybean",
-  ],
+  soy: ["soy", "soya", "soybean"],
 
   gluten: [
     "gluten",
@@ -169,14 +169,9 @@ const ALLERGEN_ALIASES = {
     "lobster",
   ],
 
-  fish: [
-    "fish",
-  ],
+  fish: ["fish"],
 
-  sesame: [
-    "sesame",
-    "til",
-  ],
+  sesame: ["sesame", "til"],
 };
 
 function normalizeAllergen(value) {
@@ -222,7 +217,6 @@ function getAllergyStatus(dish, profile) {
     .filter(Boolean);
 
   const dishAllergens = getDishAllergens(dish);
-
   const conflicts = [];
 
   for (const userAllergen of userAllergens) {
@@ -230,13 +224,11 @@ function getAllergyStatus(dish, profile) {
       ALLERGEN_ALIASES[userAllergen] || [userAllergen];
 
     const matched = dishAllergens.some((dishAllergen) =>
-      relatedTerms.some((term) => {
-        return (
-          dishAllergen === term ||
-          dishAllergen.includes(term) ||
-          term.includes(dishAllergen)
-        );
-      })
+      relatedTerms.some((term) =>
+        dishAllergen === term ||
+        dishAllergen.includes(term) ||
+        term.includes(dishAllergen)
+      )
     );
 
     if (matched) {
@@ -378,7 +370,6 @@ app.get("/", (req, res) => {
 
 function calculateDistance(lat1, lon1, lat2, lon2) {
   const R = 6371;
-
   const toRad = (value) => (value * Math.PI) / 180;
 
   const dLat = toRad(lat2 - lat1);
@@ -429,9 +420,7 @@ app.get("/api/restaurants", (req, res) => {
     const requestedCity = String(city || "").trim().toLowerCase();
 
     let results = restaurants.filter((restaurant) => {
-      if (restaurant.is_open !== true) {
-        return false;
-      }
+      if (restaurant.is_open !== true) return false;
 
       if (hasGPS) {
         const restaurantLat = Number(restaurant.lat);
@@ -455,9 +444,7 @@ app.get("/api/restaurants", (req, res) => {
           restaurantLng
         );
 
-        if (distance > radiusKm) {
-          return false;
-        }
+        if (distance > radiusKm) return false;
       } else if (requestedCity) {
         if (
           String(restaurant.city || "").trim().toLowerCase() !==
@@ -480,9 +467,7 @@ app.get("/api/restaurants", (req, res) => {
           .join(" ")
           .toLowerCase();
 
-        if (!searchableText.includes(keyword)) {
-          return false;
-        }
+        if (!searchableText.includes(keyword)) return false;
       }
 
       return true;
@@ -503,9 +488,7 @@ app.get("/api/restaurants", (req, res) => {
         };
       });
 
-      results.sort(
-        (a, b) => a.distance_km - b.distance_km
-      );
+      results.sort((a, b) => a.distance_km - b.distance_km);
     }
 
     res.json({
@@ -570,32 +553,29 @@ app.get("/api/restaurants/:id/menu", (req, res) => {
 });
 
 // --------------------------------------------------
-// SEARCH DISHES
+// SEARCH DISHES — DEFAULT UNDER ₹300
 // --------------------------------------------------
 
 app.get("/api/dishes", (req, res) => {
-  const {
-    city,
-    veg_type,
-    max_price,
-    spice_level,
-    q,
-    restaurant_id,
-    userId,
-  } = req.query;
+  try {
+    const {
+      city,
+      veg_type,
+      max_price,
+      spice_level,
+      q,
+      restaurant_id,
+      userId,
+    } = req.query;
 
-  let results = [...dishes];
+    let results = [...dishes];
 
-  if (veg_type) {
-    results = results.filter(
-      (d) =>
-        String(d.veg_type || "").toLowerCase() ===
-        String(veg_type).toLowerCase()
-    );
-  }
+    const hasCustomBudget =
+      max_price !== undefined && max_price !== "";
 
-  if (max_price !== undefined && max_price !== "") {
-    const maximum = Number(max_price);
+    const maximum = hasCustomBudget
+      ? Number(max_price)
+      : DEFAULT_MAX_PRICE;
 
     if (!Number.isFinite(maximum) || maximum < 0) {
       return res.status(400).json({
@@ -603,71 +583,104 @@ app.get("/api/dishes", (req, res) => {
       });
     }
 
-    results = results.filter(
-      (d) => Number(d.price) <= maximum
+    // Default: strictly under ₹300.
+    // Custom max_price: inclusive.
+    results = results.filter((dish) => {
+      const price = Number(dish.price);
+
+      if (!Number.isFinite(price)) return false;
+
+      return hasCustomBudget
+        ? price <= maximum
+        : price < maximum;
+    });
+
+    if (veg_type) {
+      results = results.filter(
+        (d) =>
+          String(d.veg_type || "").toLowerCase() ===
+          String(veg_type).toLowerCase()
+      );
+    }
+
+    if (spice_level !== undefined && spice_level !== "") {
+      const spice = Number(spice_level);
+
+      if (!Number.isFinite(spice)) {
+        return res.status(400).json({
+          error: "Invalid spice level",
+        });
+      }
+
+      results = results.filter(
+        (d) => Number(d.spice_level) >= spice
+      );
+    }
+
+    if (restaurant_id) {
+      results = results.filter(
+        (d) =>
+          String(d.restaurant_id) === String(restaurant_id)
+      );
+    }
+
+    if (city) {
+      const cityIds = restaurants
+        .filter(
+          (r) =>
+            String(r.city || "").trim().toLowerCase() ===
+            String(city).trim().toLowerCase()
+        )
+        .map((r) => String(r.id));
+
+      results = results.filter(
+        (d) => cityIds.includes(String(d.restaurant_id))
+      );
+    }
+
+    if (q) {
+      const keyword = String(q).trim().toLowerCase();
+
+      results = results.filter((d) => {
+        const searchableText = [
+          d.name,
+          d.description,
+          d.category,
+          d.cuisine,
+          d.veg_type,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        return searchableText.includes(keyword);
+      });
+    }
+
+    if (userId) {
+      const profile = getAllergyProfile(String(userId));
+
+      results = results.map((dish) => ({
+        ...dish,
+        allergy: profile.allergens.length
+          ? getAllergyStatus(dish, profile)
+          : null,
+      }));
+    }
+
+    // Cheapest dishes first.
+    results.sort(
+      (a, b) => Number(a.price) - Number(b.price)
     );
-  }
 
-  if (spice_level !== undefined && spice_level !== "") {
-    const spice = Number(spice_level);
+    res.json(results);
+  } catch (error) {
+    console.error("Dish search error:", error);
 
-    results = results.filter(
-      (d) => Number(d.spice_level) >= spice
-    );
-  }
-
-  if (restaurant_id) {
-    results = results.filter(
-      (d) =>
-        String(d.restaurant_id) === String(restaurant_id)
-    );
-  }
-
-  if (city) {
-    const cityIds = restaurants
-      .filter(
-        (r) =>
-          String(r.city || "").trim().toLowerCase() ===
-          String(city).trim().toLowerCase()
-      )
-      .map((r) => String(r.id));
-
-    results = results.filter(
-      (d) => cityIds.includes(String(d.restaurant_id))
-    );
-  }
-
-  if (q) {
-    const keyword = String(q).trim().toLowerCase();
-
-    results = results.filter((d) => {
-      const searchableText = [
-        d.name,
-        d.description,
-        d.category,
-        d.cuisine,
-        d.veg_type,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return searchableText.includes(keyword);
+    res.status(500).json({
+      error: "Unable to search dishes",
     });
   }
-
-  if (userId) {
-    const profile = getAllergyProfile(String(userId));
-
-    results = results.map((dish) => ({
-      ...dish,
-      allergy: profile.allergens.length
-        ? getAllergyStatus(dish, profile)
-        : null,
-    }));
-  }
-
-  res.json(results);
 });
 
 // --------------------------------------------------
@@ -766,7 +779,6 @@ app.post("/api/cart/:userId/add", (req, res) => {
     });
   }
 
-  // ALLERGY GUARDIAN
   const profile = getAllergyProfile(userId);
   const allergyResult = checkAllergyForCart(dish, profile);
 
@@ -865,7 +877,6 @@ app.put("/api/cart/:userId/update", (req, res) => {
     });
   }
 
-  // Recheck allergies when quantity changes.
   const profile = getAllergyProfile(userId);
   const allergyResult = checkAllergyForCart(dish, profile);
 
@@ -988,16 +999,19 @@ function getLocalFoodFallback(message) {
         .join(" ")
         .toLowerCase();
 
-      const score = keywords.reduce((total, keyword) => {
-        return total + (
-          searchableText.includes(keyword) ? 1 : 0
-        );
-      }, 0);
+      const score = keywords.reduce(
+        (total, keyword) =>
+          total + (searchableText.includes(keyword) ? 1 : 0),
+        0
+      );
 
       return { dish, score };
     })
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      if (a.score !== b.score) return b.score - a.score;
+      return Number(a.dish.price) - Number(b.dish.price);
+    })
     .slice(0, 6);
 
   if (matches.length > 0) {
@@ -1269,7 +1283,6 @@ app.post("/api/orders/:userId", (req, res) => {
       });
     }
 
-    // ALLERGY GUARDIAN: checkout protection
     const allergyResult = checkAllergyForCart(dish, profile);
 
     if (!allergyResult.allowed) {

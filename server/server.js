@@ -115,7 +115,12 @@ const ALLERGEN_ALIASES = {
     "whey", "casein", "curd", "yogurt", "yoghurt", "paneer",
   ],
 
-  milk: ["milk", "dairy", "lactose", "casein", "whey", "milk powder"],
+  milk: [
+    "milk", "dairy", "lactose", "casein", "whey",
+    "milk powder", "paneer", "cheese", "butter", "cream",
+    "ghee", "curd", "yogurt", "yoghurt",
+  ],
+
   cheese: ["cheese", "milk"],
   butter: ["butter", "milk"],
   cream: ["cream", "milk"],
@@ -135,8 +140,8 @@ const ALLERGEN_ALIASES = {
   tofu: ["tofu", "soy", "soya"],
 
   wheat: [
-    "wheat", "gluten", "maida", "semolina", "suji",
-    "rava", "atta", "durum",
+    "wheat", "gluten", "maida", "semolina",
+    "suji", "rava", "atta", "durum",
   ],
 
   gluten: ["gluten", "wheat", "barley", "rye", "malt", "seitan"],
@@ -247,6 +252,10 @@ function getDishAllergens(dish) {
     values.push(...dish.allergens);
   }
 
+  if (typeof dish?.allergens === "string") {
+    values.push(...dish.allergens.split(/[,;|]/));
+  }
+
   if (Array.isArray(dish?.ingredients)) {
     values.push(...dish.ingredients);
   } else if (typeof dish?.ingredients === "string") {
@@ -270,7 +279,7 @@ function getDishAllergens(dish) {
 }
 
 // --------------------------------------------------
-// CHECK ONLY ALLERGIES SELECTED BY THE USER
+// CHECK SELECTED ALLERGIES
 // --------------------------------------------------
 
 function getAllergyStatus(dish, profile) {
@@ -282,7 +291,7 @@ function getAllergyStatus(dish, profile) {
     return {
       status: "Not configured",
       conflicts: [],
-      message: "No allergies selected. This dish is not blocked by Allergy Guardian.",
+      message: "No allergies selected.",
     };
   }
 
@@ -325,12 +334,14 @@ function getAllergyStatus(dish, profile) {
 // CART ALLERGY CHECK
 // --------------------------------------------------
 
-function checkAllergyForCart(dish, profile) {
+// A matching allergen requires explicit frontend confirmation.
+// The backend does not automatically block a confirmed item.
+
+function checkAllergyForCart(dish, profile, allergyConfirmed = false) {
   const selectedAllergens = (profile?.allergens || [])
     .map(normalizeAllergen)
     .filter(Boolean);
 
-  // No allergy selected: allow the dish.
   if (selectedAllergens.length === 0) {
     return {
       allowed: true,
@@ -345,22 +356,21 @@ function checkAllergyForCart(dish, profile) {
 
   const allergy = getAllergyStatus(dish, profile);
 
-  // Block only when a selected allergy matches.
   if (allergy.status === "Conflict") {
     return {
-      allowed: false,
+      allowed: allergyConfirmed === true,
       allergy,
-      error:
-        `Allergy conflict: ${dish.name} contains an ingredient matching your selected allergy.`,
+      warning: allergy.message,
+      error: allergyConfirmed
+        ? null
+        : "Allergy confirmation is required before adding this dish.",
     };
   }
 
-  // Unverified ingredients are a warning, not a block.
   return {
     allowed: true,
     allergy,
-    warning:
-      "No selected allergen was found in the available data. Please verify ingredients and kitchen cross-contact with the restaurant.",
+    warning: allergy.message,
   };
 }
 
@@ -630,7 +640,9 @@ function getDishSearchText(dish) {
           ? item
           : item?.name || item?.allergen || ""
       )
-    : [];
+    : typeof dish.allergens === "string"
+      ? [dish.allergens]
+      : [];
 
   return [
     dish.name,
@@ -901,7 +913,7 @@ app.get("/api/cart/:userId", (req, res) => {
 });
 
 app.post("/api/cart/:userId/add", (req, res) => {
-  const { dish_id, quantity = 1 } = req.body;
+  const { dish_id, quantity = 1, allergyConfirmed = false } = req.body;
   const userId = req.params.userId;
 
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
@@ -931,12 +943,18 @@ app.post("/api/cart/:userId/add", (req, res) => {
   }
 
   const profile = getAllergyProfile(userId);
-  const allergyResult = checkAllergyForCart(dish, profile);
+
+  const allergyResult = checkAllergyForCart(
+    dish,
+    profile,
+    allergyConfirmed === true
+  );
 
   if (!allergyResult.allowed) {
     return res.status(409).json({
       error: allergyResult.error,
       allergy: allergyResult.allergy,
+      requiresConfirmation: true,
     });
   }
 
@@ -1016,7 +1034,9 @@ app.put("/api/cart/:userId/update", (req, res) => {
   }
 
   const profile = getAllergyProfile(userId);
-  const allergyResult = checkAllergyForCart(dish, profile);
+
+  // Quantity changes do not add a new dish, so preserve the cart item.
+  const allergyResult = checkAllergyForCart(dish, profile, true);
 
   if (!allergyResult.allowed) {
     return res.status(409).json({
@@ -1185,7 +1205,6 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // Search the local dataset before asking the AI.
     const ingredientSearch = findIngredientMatches(message, userId);
 
     if (ingredientSearch) {
@@ -1215,7 +1234,6 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // MCP tools for other food-related requests.
     try {
       mcpClient = await connectToMCP(userId);
 
@@ -1395,6 +1413,7 @@ app.post("/api/chat", async (req, res) => {
 app.post("/api/orders/:userId", (req, res) => {
   const userId = req.params.userId;
   const cart = carts.get(userId) || [];
+  const allergyConfirmed = req.body?.allergyConfirmed === true;
 
   if (cart.length === 0) {
     return res.status(400).json({
@@ -1417,19 +1436,26 @@ app.post("/api/orders/:userId", (req, res) => {
       });
     }
 
-    const allergyResult = checkAllergyForCart(dish, profile);
+    const allergyResult = checkAllergyForCart(
+      dish,
+      profile,
+      allergyConfirmed
+    );
 
     if (!allergyResult.allowed) {
       return res.status(409).json({
-        error: allergyResult.error || `Checkout blocked for ${dish.name}.`,
+        error: allergyResult.error ||
+          `Allergy confirmation is required for ${dish.name}.`,
         dish: dish.name,
         allergy: allergyResult.allergy,
+        requiresConfirmation: true,
       });
     }
 
     if (allergyResult.warning) {
       allergyWarnings.push({
         dish: dish.name,
+        allergy: allergyResult.allergy,
         warning: allergyResult.warning,
       });
     }

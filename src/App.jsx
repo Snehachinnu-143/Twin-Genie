@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import "./App.css";
-
-const API = "http://localhost:5000";
+const API = "https://twin-genie.onrender.com";
 const USER_ID = "test-user";
 const FIRST_RADIUS = 10;
 const FALLBACK_RADIUS = 25;

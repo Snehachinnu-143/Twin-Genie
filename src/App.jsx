@@ -429,14 +429,24 @@ function getDishIngredientList(food) {
   return [...ingredients, ...allergens].filter(Boolean);
 }
 
+// Explicit ingredient list for food searches.
+const FOOD_INGREDIENTS = [
+  "paneer", "mushroom", "mushrooms", "chicken",
+  "biryani", "dosa", "idli", "potato", "tomato",
+  "onion", "garlic", "spinach", "broccoli",
+  "corn", "peas", "chickpea", "lentil",
+  "egg", "fish", "prawn", "shrimp", "cheese",
+  "milk", "tofu", "soya", "soy", "mango",
+  "banana", "coconut", "chocolate", "rice",
+];
+
 function getIngredientSearchTerm(message) {
   const text = normalize(message);
 
   const knownIngredients = [
     ...new Set([
       ...ALLERGEN_OPTIONS.flatMap((group) => group.items),
-      "mushroom", "mushrooms", "paneer", "biryani", "dosa",
-      "chicken", "potato", "tomato", "onion", "garlic",
+      ...FOOD_INGREDIENTS,
     ]),
   ].sort((a, b) => b.length - a.length);
 
@@ -462,6 +472,24 @@ function getIngredientSearchTerm(message) {
   }
 
   return null;
+}
+
+function isIngredientSearchRequest(message, ingredient) {
+  if (!ingredient) return false;
+
+  const text = normalize(message);
+  const searchWords = [
+    "containing", "contains", "with", "include", "including",
+    "made with", "having", "dish", "dishes", "food", "foods",
+    "find", "show", "search", "recommend", "suggest",
+    "some", "any", "options", "items", "list",
+  ];
+
+  return (
+    searchWords.some((word) => containsPhrase(text, word)) ||
+    text === normalize(ingredient) ||
+    text === `${normalize(ingredient)}s`
+  );
 }
 
 export default function App() {
@@ -890,20 +918,13 @@ export default function App() {
     const data = await apiRequest("/api/dishes");
     const allFoods = Array.isArray(data) ? data : data.dishes || [];
 
-    const terms = ALLERGEN_ALIASES[normalize(ingredient)] || [ingredient];
+    const normalizedIngredient = normalize(ingredient);
+    const terms = ALLERGEN_ALIASES[normalizedIngredient] || [normalizedIngredient];
+
     const results = allFoods.filter((food) => {
       const searchText = getDishSearchText(food);
-      const nameAndDescription = normalize([
-        food.name,
-        food.description,
-        food.category,
-        food.cuisine,
-      ].join(" "));
 
-      return terms.some((term) =>
-        containsPhrase(searchText, term) ||
-        containsPhrase(nameAndDescription, term)
-      );
+      return terms.some((term) => containsPhrase(searchText, term));
     });
 
     const cityResults = city
@@ -923,9 +944,9 @@ export default function App() {
     setActivePage("New Chat");
 
     if (cityResults.length) {
-      addReply(`I found ${cityResults.length} dishes containing or mentioning ${ingredient}. Check each dish's Allergy Guardian status before ordering. 🍄`);
+      addReply(`I found ${cityResults.length} dishes containing or mentioning ${ingredient}. Check each dish's Allergy Guardian status before ordering. 🍽️`);
     } else {
-      addReply(`I couldn't find ${ingredient} dishes in the currently available menu dataset. Try another ingredient or search term. 💜`);
+      addReply(`I couldn't find ${ingredient} dishes in the currently available menu dataset. The search checked dish names, descriptions, categories, cuisines, ingredients and allergen fields. Try another ingredient or search term. 💜`);
     }
   };
 
@@ -947,6 +968,14 @@ export default function App() {
       const budgetIntent = /\b(under|below|less than)\s*₹?\s*200\b|\bunder 200\b/.test(lower);
 
       const ingredient = getIngredientSearchTerm(userText);
+      const ingredientSearchIntent = isIngredientSearchRequest(userText, ingredient);
+
+      // IMPORTANT: Ingredient searches are handled BEFORE generic food intent
+      // and BEFORE the AI chat endpoint.
+      if (ingredientSearchIntent) {
+        await searchIngredientFoods(ingredient, city);
+        return;
+      }
 
       const correctedText = lower.replace(/\bbriyani\b/g, "biryani");
       const matchedDish = foods.find((food) => {
@@ -985,12 +1014,6 @@ export default function App() {
 
       if (menuIntent && currentRestaurant) {
         await showMenu(currentRestaurant);
-        return;
-      }
-
-      // Ingredient searches are handled locally, not sent to Groq.
-      if (ingredient && /\b(containing|contains|with|include|including|made with|having|dish|dishes|food|find|show|search|recommend|suggest|some|any)\b/.test(lower)) {
-        await searchIngredientFoods(ingredient, city);
         return;
       }
 

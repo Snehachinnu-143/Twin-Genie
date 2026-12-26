@@ -1,0 +1,940 @@
+﻿
+import { useState, useEffect } from "react";
+import "./App.css";
+
+const API = "http://localhost:5000";
+const USER_ID = "test-user";
+
+// Exact dish-name image mapping.
+const FOOD_IMAGES = {
+  "mysore masala dosa":
+    "https://ayyappadakshinam.com/images/food-menu/mysore-masala-dosa.png",
+
+  "chettinad chicken":
+    "https://adm.sakunthalas.com/Dynamic/Products/142/Images/I2.CHICKENCHETTINAD.jpg",
+
+  "gobi manchurian":
+    "https://cdn.tasteatlas.com/images/dishes/cba6279ae21445539df7e5f35b063bcb.jpg",
+
+  "veg manchurian":
+    "https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy%2Cf_auto%2Cq_auto%2Cw_240%2Ch_240/xlgqufnd279pzfc5xivv",
+
+  "paneer biryani":
+    "https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy%2Cf_auto%2Cq_auto%2Cw_300%2Ch_300%2Ce_grayscale%2Cc_fit/FOOD_CATALOG/IMAGES/CMS/2025/9/16/edb8bb65-e673-406e-b3c5-e631c039592a_6ebab518-9c2f-4004-9bb2-20c7d76e5c04.jpg",
+
+  "pav bhaji":
+    "https://www.indiaathome.com.au/cdn/shop/articles/pav_1170x.jpg?v=1671101580",
+
+  "sprouts chaat":
+    "https://limethyme.com/wp-content/uploads/2022/03/Sprouts-chaat-06-500x500.jpg",
+
+  "rasmalai":
+    "https://static.wixstatic.com/media/631137_f61f3ab0e8844976b95fdf3515d81c22~mv2.jpg/v1/fill/w_980%2Ch_1198%2Cal_c%2Cq_85%2Cusm_0.66_1.00_0.01%2Cenc_avif%2Cquality_auto/Artboard%201%20%281%29.jpg",
+
+  "bhel puri":
+    "https://drop.ndtv.com/albums/COOKS/tips-to-prevent_638531080656147710/638531080656147710_640x480.jpeg",
+
+  "jeera rice":
+    "https://d1w7312wesee68.cloudfront.net/F5krd33cSPKq6_nWbu5oRU0IpqIAhDzA1Ld_acT_Xxk/resize%3Afit%3A720%3A720/plain/s3%3A/toasttab/restaurants/restaurant-176719000000000000/menu/items/1/item-900000022837412081_1772756111.jpg",
+
+  "medu vada":
+    "/food-images/medu-vada.jpg",
+
+  "hyderabadi chicken biryani":
+    "https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy,f_auto,q_auto/FOOD_CATALOG/IMAGES/CMS/2025/9/4/a3c6d798-37c1-4ee4-97a8-1672f62f71c5_21d213b4-c29c-47f4-8be6-040254c03a04.jpg",
+};
+
+// Normalize dish names.
+const normalizeDishName = (foodName = "") =>
+  foodName
+    .trim()
+    .replace(/\s*\((regular|large|special|combo)\)\s*$/i, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+const getFoodImage = (foodName = "") => {
+  const name = normalizeDishName(foodName);
+
+  if (name.includes("gobi manchurian")) {
+    return FOOD_IMAGES["gobi manchurian"];
+  }
+
+  if (name.includes("veg manchurian")) {
+    return FOOD_IMAGES["veg manchurian"];
+  }
+
+  if (name.includes("bhel puri")) {
+    return FOOD_IMAGES["bhel puri"];
+  }
+
+  if (name.includes("jeera rice")) {
+    return FOOD_IMAGES["jeera rice"];
+  }
+
+  if (
+    name.includes("medu vada") ||
+    name.includes("medu veda")
+  ) {
+    return FOOD_IMAGES["medu vada"];
+  }
+
+  return FOOD_IMAGES[name] || null;
+};
+
+// All food images use the same CSS sizing.
+// No special scaling or enlargement for Medu Vada.
+function FoodImage({ name, className = "" }) {
+  const image = getFoodImage(name);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [image]);
+
+  if (!image || failed) {
+    return (
+      <div className={`food-image-unavailable ${className}`}>
+        <span>ðŸ½ï¸</span>
+        <small>Photo not available</small>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      src={image}
+      alt={name}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+const features = [
+  {
+    icon: "ðŸ›¡ï¸",
+    title: "AI Allergy Guardian",
+    sub: "Safe Food",
+  },
+  {
+    icon: "ðŸ’°",
+    title: "Smart Budget Optimizer",
+    sub: "Best Deals",
+  },
+  {
+    icon: "ðŸ”„",
+    title: "Intelligent Food Replacement",
+    sub: "Always a Choice",
+  },
+  {
+    icon: "ðŸŒ",
+    title: "Multilingual Genie",
+    sub: "Multiple Languages",
+  },
+  {
+    icon: "ðŸ•’",
+    title: "Delivery-Time Intelligence",
+    sub: "On-Time Food",
+  },
+  {
+    icon: "ðŸ”Ž",
+    title: "Transparent AI Decisions",
+    sub: "Know Why",
+  },
+];
+
+async function fetchCart() {
+  const response = await fetch(`${API}/api/cart/${USER_ID}`);
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Unable to load cart");
+  }
+
+  return data.items || [];
+}
+
+export default function App() {
+  const [foods, setFoods] = useState([]);
+  const [cart, setCart] = useState([]);
+  const [message, setMessage] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const [activePage, setActivePage] = useState("New Chat");
+  const [loadingFoods, setLoadingFoods] = useState(true);
+  const [cartLoading, setCartLoading] = useState(false);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [orderStatus, setOrderStatus] = useState("");
+
+  const [chat, setChat] = useState([
+    {
+      type: "genie",
+      text: "Welcome to Twin Genie! âœ¨ Tell me what you're craving, and I'll help you discover delicious food!",
+    },
+  ]);
+
+  // Show one featured dish from each restaurant.
+  const featuredFoods = foods
+    .filter(
+      (food, index, array) =>
+        array.findIndex(
+          (item) => item.restaurant_id === food.restaurant_id
+        ) === index
+    )
+    .slice(0, 12);
+
+  const totalItems = cart.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+
+  const totalPrice = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+
+  // Load dishes from the real dataset.
+  useEffect(() => {
+    const loadFoods = async () => {
+      try {
+        const response = await fetch(`${API}/api/dishes`);
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error("Unable to load dishes");
+        }
+
+        setFoods(
+          Array.isArray(data) ? data : data.dishes || []
+        );
+      } catch (error) {
+        console.error("Food loading error:", error);
+        alert(
+          "Unable to load food. Please check your backend server."
+        );
+      } finally {
+        setLoadingFoods(false);
+      }
+    };
+
+    loadFoods();
+  }, []);
+
+  // Restore cart from backend.
+  useEffect(() => {
+    const loadCart = async () => {
+      try {
+        const items = await fetchCart();
+        setCart(items);
+      } catch (error) {
+        console.error("Cart loading error:", error);
+      }
+    };
+
+    loadCart();
+  }, []);
+
+  // Poll backend for live order status.
+  useEffect(() => {
+    if (!activeOrder?.orderId) return;
+
+    let cancelled = false;
+
+    const checkStatus = async () => {
+      try {
+        const response = await fetch(
+          `${API}/api/orders/${activeOrder.orderId}`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || "Unable to track order"
+          );
+        }
+
+        if (!cancelled) {
+          const order = data.order || data;
+
+          setOrderStatus(order.status || "confirmed");
+
+          setActiveOrder((previous) => ({
+            ...previous,
+            ...order,
+          }));
+        }
+      } catch (error) {
+        console.error("Tracking error:", error);
+      }
+    };
+
+    checkStatus();
+
+    const timer = setInterval(checkStatus, 3000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeOrder?.orderId]);
+
+  // Refresh cart.
+  const refreshCart = async () => {
+    const items = await fetchCart();
+    setCart(items);
+  };
+
+  // Add food to backend cart.
+  const addToCart = async (food) => {
+    try {
+      setCartLoading(true);
+
+      const response = await fetch(
+        `${API}/api/cart/${USER_ID}/add`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            dish_id: food.id,
+            quantity: 1,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to add food"
+        );
+      }
+
+      await refreshCart();
+      setActiveOrder(null);
+      setOrderStatus("");
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setCartLoading(false);
+    }
+  };
+
+  // Change cart quantity.
+  const changeQuantity = async (id, change) => {
+    const item = cart.find(
+      (product) => product.id === id
+    );
+
+    if (!item) return;
+
+    const newQuantity = item.quantity + change;
+
+    if (newQuantity > 20) {
+      alert("Maximum quantity is 20.");
+      return;
+    }
+
+    try {
+      setCartLoading(true);
+
+      if (newQuantity <= 0) {
+        const response = await fetch(
+          `${API}/api/cart/${USER_ID}/remove/${id}`,
+          { method: "DELETE" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || "Unable to remove item"
+          );
+        }
+      } else {
+        const response = await fetch(
+          `${API}/api/cart/${USER_ID}/update`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              dish_id: id,
+              quantity: newQuantity,
+            }),
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || "Unable to update quantity"
+          );
+        }
+      }
+
+      await refreshCart();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setCartLoading(false);
+    }
+  };
+
+  // Remove item from cart.
+  const removeItem = async (id) => {
+    try {
+      setCartLoading(true);
+
+      const response = await fetch(
+        `${API}/api/cart/${USER_ID}/remove/${id}`,
+        { method: "DELETE" }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to remove item"
+        );
+      }
+
+      await refreshCart();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setCartLoading(false);
+    }
+  };
+
+  // Send message to AI backend.
+  const sendMessage = async () => {
+    const userText = message.trim();
+
+    if (!userText || isTyping) return;
+
+    setChat((previous) => [
+      ...previous,
+      { type: "user", text: userText },
+    ]);
+
+    setMessage("");
+    setIsTyping(true);
+
+    try {
+      const response = await fetch(`${API}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: userText,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "AI request failed"
+        );
+      }
+
+      setChat((previous) => [
+        ...previous,
+        {
+          type: "genie",
+          text: data.reply || "How can I help you?",
+        },
+      ]);
+    } catch (error) {
+      console.error("Twin Genie error:", error);
+
+      setChat((previous) => [
+        ...previous,
+        {
+          type: "genie",
+          text: "Sorry! I can't connect to my AI brain right now. Please check the backend server. ðŸ’œ",
+        },
+      ]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  // Place order through backend.
+  const placeOrder = async () => {
+    if (cart.length === 0) {
+      alert("Please add food to your cart first!");
+      return;
+    }
+
+    try {
+      setOrderLoading(true);
+
+      const response = await fetch(
+        `${API}/api/orders/${USER_ID}`,
+        {
+          method: "POST",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to place order"
+        );
+      }
+
+      const order = data.order;
+
+      setActiveOrder(order);
+      setOrderStatus(order.status || "confirmed");
+      setCart([]);
+
+      alert(
+        `Order placed successfully! ðŸŽ‰\nOrder ID: ${order.orderId}`
+      );
+    } catch (error) {
+      console.error("Order error:", error);
+      alert(error.message);
+    } finally {
+      setOrderLoading(false);
+    }
+  };
+
+  const statusLabels = {
+    confirmed: "Order Confirmed! âœ“",
+    preparing: "Food is being prepared ðŸ³",
+    out_for_delivery: "Out for Delivery ðŸ›µ",
+    delivered: "Delivered! Enjoy your meal ðŸŽ‰",
+  };
+
+  const trackingSteps = [
+    {
+      key: "confirmed",
+      label: "Order Confirmed",
+    },
+    {
+      key: "preparing",
+      label: "Food Preparation",
+    },
+    {
+      key: "out_for_delivery",
+      label: "Out for Delivery",
+    },
+    {
+      key: "delivered",
+      label: "Delivered",
+    },
+  ];
+
+  const statusIndex = trackingSteps.findIndex(
+    (step) => step.key === orderStatus
+  );
+
+  return (
+    <div className="twin-app">
+      {/* LEFT SIDEBAR */}
+      <aside className="sidebar">
+        <div className="mascot">ðŸ§žâ€â™€ï¸</div>
+
+        <div className="sidebar-brand">
+          <h1>Twin Genie</h1>
+          <p>
+            Your Personal AI Food-Ordering Assistant âœ¨
+          </p>
+        </div>
+
+        <nav className="side-navigation">
+          {[
+            ["ðŸ’¬", "New Chat"],
+            ["â–£", "My Orders"],
+            ["â™¡", "Favourites"],
+            ["âš™", "Settings"],
+          ].map(([icon, name]) => (
+            <button
+              key={name}
+              className={
+                activePage === name
+                  ? "side-link selected"
+                  : "side-link"
+              }
+              onClick={() => setActivePage(name)}
+            >
+              <span>{icon}</span>
+              {name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-promo">
+          <p>Smart Food. â¤ï¸</p>
+          <p>Happier You.</p>
+          <div className="promo-food">ðŸ”</div>
+          <span>âœ¨</span>
+        </div>
+
+        <div className="sidebar-bottom">
+          Made with ðŸ’œ for food lovers
+        </div>
+      </aside>
+
+      {/* MAIN CHAT */}
+      <main className="chat-area">
+        <header className="chat-topbar">
+          <div className="online-status">
+            <span className="online-dot"></span>
+            Online
+          </div>
+
+          <button
+            className="speak-button"
+            onClick={() =>
+              alert("Voice ordering coming soon!")
+            }
+          >
+            ðŸŽ™ Speak
+          </button>
+        </header>
+
+        <section className="conversation">
+          {activePage === "New Chat" ? (
+            <>
+              {chat.map((item, index) => (
+                <div
+                  className={`chat-row ${item.type}`}
+                  key={index}
+                >
+                  {item.type === "genie" && (
+                    <div className="mini-mascot">
+                      ðŸ§žâ€â™€ï¸
+                    </div>
+                  )}
+
+                  <div className="chat-bubble">
+                    {item.text}
+                  </div>
+
+                  {item.type === "user" && (
+                    <div className="user-avatar">
+                      ðŸ‘¤
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {isTyping && (
+                <div className="chat-row genie">
+                  <div className="mini-mascot">
+                    ðŸ§žâ€â™€ï¸
+                  </div>
+                  <div className="chat-bubble">
+                    Twin Genie is thinking... âœ¨
+                  </div>
+                </div>
+              )}
+
+              {/* FOOD RECOMMENDATIONS */}
+              <div className="recommendation-grid">
+                {loadingFoods ? (
+                  <p>Loading delicious food... ðŸ½ï¸</p>
+                ) : foods.length === 0 ? (
+                  <p>
+                    No food found. Please check the dataset.
+                  </p>
+                ) : (
+                  featuredFoods.map((food) => (
+                    <article
+                      className="recommendation-card"
+                      key={food.id}
+                    >
+                      <div className="recommendation-image">
+                        <FoodImage name={food.name} />
+
+                        <label>
+                          {food.veg_type === "veg"
+                            ? "ðŸŒ¿ Veg"
+                            : food.veg_type === "egg"
+                              ? "ðŸ¥š Egg"
+                              : "ðŸ— Non-Veg"}
+                        </label>
+                      </div>
+
+                      <div className="recommendation-details">
+                        <h3>{food.name}</h3>
+
+                        <strong>â‚¹{food.price}</strong>
+
+                        <p>â­ {food.rating}</p>
+
+                        <p>
+                          ðŸŒ¶ï¸ Spice Level: {food.spice_level}/5
+                        </p>
+
+                        <p>
+                          â—· {food.prep_minutes} min preparation
+                        </p>
+
+                        <p>
+                          Restaurant: {food.restaurant_id}
+                        </p>
+
+                        <button
+                          onClick={() => addToCart(food)}
+                          disabled={cartLoading}
+                        >
+                          ï¼‹ Add to Cart
+                        </button>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+
+              {/* QUICK SUGGESTIONS */}
+              <div className="suggestion-buttons">
+                <button
+                  onClick={() =>
+                    setMessage("Show me more food options")
+                  }
+                >
+                  âŒ• More options
+                </button>
+
+                <button
+                  onClick={() =>
+                    setMessage("Find food under â‚¹200")
+                  }
+                >
+                  ðŸ’° Under â‚¹200
+                </button>
+
+                <button
+                  onClick={() =>
+                    setMessage("Suggest a food replacement")
+                  }
+                >
+                  ðŸ”„ Food replacement
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="page-placeholder">
+              <div>âœ¨</div>
+              <h2>{activePage}</h2>
+              <p>
+                Your {activePage.toLowerCase()} section
+                will appear here.
+              </p>
+              <button
+                onClick={() => setActivePage("New Chat")}
+              >
+                Back to New Chat
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* MESSAGE INPUT */}
+        <form
+          className="message-input-area"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendMessage();
+          }}
+        >
+          <button
+            type="button"
+            className="mic-button"
+            onClick={() =>
+              alert("Voice feature coming soon!")
+            }
+          >
+            ðŸŽ™
+          </button>
+
+          <input
+            value={message}
+            onChange={(event) =>
+              setMessage(event.target.value)
+            }
+            placeholder="Type or speak your order..."
+          />
+
+          <button
+            type="submit"
+            className="send-button"
+            disabled={isTyping}
+          >
+            âž¤
+          </button>
+        </form>
+      </main>
+
+      {/* RIGHT CART PANEL */}
+      <aside className="right-sidebar">
+        <section className="cart-panel">
+          <h2>ðŸ›’ Your Cart ({totalItems} items)</h2>
+
+          {cart.length === 0 ? (
+            <div className="empty-cart">
+              <span>ðŸ›ï¸</span>
+              <p>
+                Your cart is waiting for something delicious!
+              </p>
+            </div>
+          ) : (
+            <div className="cart-items">
+              {cart.map((item) => (
+                <div
+                  className="cart-product"
+                  key={item.id}
+                >
+                  <div className="cart-product-image">
+                    <FoodImage name={item.name} />
+                  </div>
+
+                  <div className="cart-product-info">
+                    <h3>{item.name}</h3>
+
+                    <strong>â‚¹{item.price}</strong>
+
+                    <div className="quantity-control">
+                      <button
+                        type="button"
+                        disabled={cartLoading}
+                        onClick={() =>
+                          changeQuantity(item.id, -1)
+                        }
+                      >
+                        âˆ’
+                      </button>
+
+                      <span>{item.quantity}</span>
+
+                      <button
+                        type="button"
+                        disabled={cartLoading}
+                        onClick={() =>
+                          changeQuantity(item.id, 1)
+                        }
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    className="delete-button"
+                    type="button"
+                    disabled={cartLoading}
+                    onClick={() => removeItem(item.id)}
+                  >
+                    ðŸ—‘
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="cart-total">
+            <strong>Total</strong>
+            <strong>â‚¹{totalPrice}</strong>
+          </div>
+
+          <button
+            className="place-order-button"
+            onClick={placeOrder}
+            disabled={
+              orderLoading ||
+              cartLoading ||
+              cart.length === 0
+            }
+          >
+            {orderLoading
+              ? "Placing Order..."
+              : "Place Order ðŸš€"}
+          </button>
+        </section>
+
+        {/* ORDER TRACKING */}
+        <section className="tracking-panel">
+          <h2>Order Tracking</h2>
+
+          <div className="tracking-status">
+            <div className="delivery-illustration">
+              ðŸ›µ
+            </div>
+
+            <div>
+              <strong>
+                {activeOrder
+                  ? statusLabels[orderStatus] ||
+                    "Order Confirmed! âœ“"
+                  : "Waiting for Order"}
+              </strong>
+
+              <p>
+                {activeOrder
+                  ? activeOrder.orderId
+                  : "Your order will appear here"}
+              </p>
+            </div>
+          </div>
+
+          <div className="tracking-steps">
+            {trackingSteps.map((step, index) => (
+              <div
+                className="tracking-step"
+                key={step.key}
+              >
+                <span
+                  className={
+                    activeOrder && statusIndex >= index
+                      ? "step-dot completed"
+                      : "step-dot"
+                  }
+                ></span>
+
+                <p>{step.label}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="delivery-time">
+            Status:{" "}
+            {activeOrder
+              ? orderStatus || "Checking..."
+              : "--"}
+          </div>
+        </section>
+      </aside>
+
+      {/* FEATURES */}
+      <footer className="features-bar">
+        {features.map((feature) => (
+          <div
+            className="feature-card"
+            key={feature.title}
+          >
+            <span>{feature.icon}</span>
+
+            <div>
+              <strong>{feature.title}</strong>
+              <p>{feature.sub}</p>
+            </div>
+          </div>
+        ))}
+      </footer>
+    </div>
+  );
+}
+

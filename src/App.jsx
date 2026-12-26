@@ -698,7 +698,7 @@ export default function App() {
     }
   };
 
-  // Check every selected allergen against the available dish ingredients.
+  // Check saved allergens against dish names and available ingredient data.
   const getDishAllergyStatus = (food) => {
     const profileAllergens = allergyProfile.allergens || [];
 
@@ -711,7 +711,13 @@ export default function App() {
       };
     }
 
-    const dishIngredients = getDishIngredientList(food);
+    const dishIngredients = [
+      food?.name,
+      food?.dish_name,
+      food?.title,
+      food?.description,
+      ...getDishIngredientList(food || {}),
+    ].filter(Boolean);
 
     const conflicts = profileAllergens.filter((allergen) =>
       allergenMatches(allergen, dishIngredients)
@@ -724,22 +730,20 @@ export default function App() {
       return {
         status: "Conflict",
         conflicts,
-        unchecked: profileAllergens.filter(
-          (item) => !conflicts.some((match) => normalize(match) === normalize(item))
-        ),
-        detail: `Matching allergens: ${labels(conflicts).join(", ")}`,
+        unchecked: [],
+        detail: `Matching ingredient: ${labels(conflicts).join(", ")}`,
       };
     }
 
     return {
-      status: "NoMatch",
+      status: "Clear",
+      detail: "",
       conflicts: [],
-      unchecked: profileAllergens,
-      detail: `No listed ingredient match found for: ${labels(profileAllergens).join(", ")}.`,
+      unchecked: [],
     };
   };
 
-  // Retrieve full dish information for cart items.
+  // Retrieve full dish information for cart order-time checks.
   const getCartItemAllergyStatus = (item) => {
     const catalogFood = allDishes.find(
       (food) => String(food.id) === String(item.id)
@@ -1223,31 +1227,14 @@ export default function App() {
     (step) => step.key === orderStatus
   );
 
-  // Shared allergy warning used on food cards and cart items.
+  // Show a warning only when an actual match is detected.
   const renderAllergyWarning = (allergy) => {
-    if (allergy.status === "Clear") return null;
-
-    if (allergy.status === "Conflict") {
-      return (
-        <div className="allergy-warning">
-          <strong>⚠️ Allergy conflict detected</strong>
-          <p>{allergy.detail}</p>
-          <p>
-            This dish has a listed ingredient matching your saved allergy profile.
-            Verify the ingredients and possible cross-contact directly with the restaurant.
-          </p>
-        </div>
-      );
-    }
+    if (allergy.status !== "Conflict") return null;
 
     return (
       <div className="allergy-warning">
-        <strong>🛡️ Allergy profile checked</strong>
+        <strong>⚠️ Allergy conflict detected</strong>
         <p>{allergy.detail}</p>
-        <p>
-          No listed match does not guarantee safety. Ingredient completeness
-          and kitchen cross-contact have not been confirmed.
-        </p>
       </div>
     );
   };
@@ -1647,54 +1634,47 @@ export default function App() {
             </div>
           ) : (
             <div className="cart-items">
-              {cart.map((item) => {
-                const allergy = getCartItemAllergyStatus(item);
-
-                return (
-                  <div className="cart-product" key={item.id}>
-                    <div className="cart-product-image">
-                      <FoodImage name={item.name} />
-                    </div>
-
-                    <div className="cart-product-info">
-                      <h3>{item.name}</h3>
-                      <strong>₹{item.price}</strong>
-
-                      {allergyProfile.allergens.length > 0 &&
-                        renderAllergyWarning(allergy)}
-
-                      <div className="quantity-control">
-                        <button
-                          type="button"
-                          disabled={cartLoading}
-                          onClick={() => changeQuantity(item.id, -1)}
-                        >
-                          −
-                        </button>
-
-                        <span>{item.quantity}</span>
-
-                        <button
-                          type="button"
-                          disabled={cartLoading}
-                          onClick={() => changeQuantity(item.id, 1)}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      className="delete-button"
-                      type="button"
-                      disabled={cartLoading}
-                      onClick={() => removeItem(item.id)}
-                    >
-                      🗑️
-                    </button>
+              {cart.map((item) => (
+                <div className="cart-product" key={item.id}>
+                  <div className="cart-product-image">
+                    <FoodImage name={item.name} />
                   </div>
-                );
-              })}
+
+                  <div className="cart-product-info">
+                    <h3>{item.name}</h3>
+                    <strong>₹{item.price}</strong>
+
+                    <div className="quantity-control">
+                      <button
+                        type="button"
+                        disabled={cartLoading}
+                        onClick={() => changeQuantity(item.id, -1)}
+                      >
+                        −
+                      </button>
+
+                      <span>{item.quantity}</span>
+
+                      <button
+                        type="button"
+                        disabled={cartLoading}
+                        onClick={() => changeQuantity(item.id, 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    className="delete-button"
+                    type="button"
+                    disabled={cartLoading}
+                    onClick={() => removeItem(item.id)}
+                  >
+                    🗑️
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -1710,13 +1690,6 @@ export default function App() {
           >
             {orderLoading ? "Placing Order..." : "Place Order 🚀"}
           </button>
-
-          {allergyProfile.allergens.length > 0 && (
-            <p className="cart-allergy-note">
-              🛡️ Your saved allergy profile is active. Please verify ingredients
-              and possible cross-contact with the restaurant before ordering.
-            </p>
-          )}
         </section>
 
         <section className="tracking-panel">

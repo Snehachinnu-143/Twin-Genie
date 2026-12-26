@@ -1,5 +1,7 @@
+
 import { useState, useEffect } from "react";
 import "./App.css";
+
 const API = "https://twin-genie.onrender.com";
 const USER_ID = "test-user";
 const FIRST_RADIUS = 10;
@@ -38,8 +40,6 @@ const ALLERGEN_LABELS = {
   sesame: "Sesame",
 };
 
-// Cache multiple relevant photos per dish for the current app session.
-// Each dish is searched by its own name; images are never shared across dish names.
 const foodImageCache = new Map();
 
 const normalize = (value = "") =>
@@ -51,7 +51,7 @@ const normalize = (value = "") =>
     .trim();
 
 const foodSlug = (value = "") =>
-  normalize(value).replace(/\\s+/g, "-");
+  normalize(value).replace(/\s+/g, "-");
 
 let localFoodManifestPromise;
 
@@ -61,29 +61,35 @@ async function loadLocalFoodManifest() {
       .then((response) => (response.ok ? response.json() : {}))
       .catch(() => ({}));
   }
+
   return localFoodManifestPromise;
 }
 
 async function searchFoodImages(foodName) {
   const name = normalize(foodName);
-  if (!name) return [];
-  if (foodImageCache.has(name)) return foodImageCache.get(name);
 
-  // Permanent project assets take priority. These remain available offline
-  // after the downloader has populated public/food-images.
+  if (!name) return [];
+
+  if (foodImageCache.has(name)) {
+    return foodImageCache.get(name);
+  }
+
   const manifest = await loadLocalFoodManifest();
   const localImages = manifest[foodSlug(name)];
+
   if (Array.isArray(localImages) && localImages.length) {
     foodImageCache.set(name, localImages);
     return localImages;
   }
 
   const keywords = name.split(" ").filter((word) => word.length > 2);
+
   const searchTerms = [
     `"${name}" Indian food`,
     `${name} Indian dish`,
     `${name} food`,
   ];
+
   const matches = new Map();
 
   for (const term of searchTerms) {
@@ -104,6 +110,7 @@ async function searchFoodImages(foodName) {
       const response = await fetch(
         `https://commons.wikimedia.org/w/api.php?${params.toString()}`
       );
+
       if (!response.ok) continue;
 
       const data = await response.json();
@@ -111,19 +118,25 @@ async function searchFoodImages(foodName) {
 
       for (const page of pages) {
         const title = normalize(page.title || "");
+
         const score = keywords.reduce(
           (total, word) => total + (title.includes(word) ? 1 : 0),
           0
         );
-        const image = page.imageinfo?.[0]?.thumburl || page.imageinfo?.[0]?.url;
+
+        const image =
+          page.imageinfo?.[0]?.thumburl ||
+          page.imageinfo?.[0]?.url;
+
         if (!image || score === 0) continue;
+
         const previous = matches.get(image);
+
         if (!previous || score > previous.score) {
           matches.set(image, { image, score, title });
         }
       }
 
-      // A strong exact-name result set is enough; otherwise try broader terms.
       if (matches.size >= 8) break;
     } catch (error) {
       console.error("Food image search error:", error);
@@ -131,11 +144,16 @@ async function searchFoodImages(foodName) {
   }
 
   const images = [...matches.values()]
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.title.localeCompare(b.title)
+    )
     .slice(0, 8)
     .map((item) => item.image);
 
   foodImageCache.set(name, images);
+
   return images;
 }
 
@@ -146,6 +164,7 @@ function FoodImage({ name, className = "" }) {
 
   useEffect(() => {
     let cancelled = false;
+
     setImages([]);
     setImageIndex(0);
     setLoading(true);
@@ -162,7 +181,6 @@ function FoodImage({ name, className = "" }) {
     };
   }, [name]);
 
-  // Automatically rotate through this dish's photos every 3.5 seconds.
   useEffect(() => {
     if (loading || images.length < 2) return undefined;
 
@@ -194,18 +212,31 @@ function FoodImage({ name, className = "" }) {
   return (
     <div
       className={`food-photo-gallery ${className}`}
-      style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+      }}
     >
       <img
         src={images[imageIndex]}
         alt={`${name} food photo ${imageIndex + 1}`}
         loading="lazy"
-        style={{ width: "100%", height: "100%", display: "block", objectFit: "cover" }}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "cover",
+        }}
         onError={() => {
-          setImages((previous) => previous.filter((_, index) => index !== imageIndex));
+          setImages((previous) =>
+            previous.filter((_, index) => index !== imageIndex)
+          );
           setImageIndex(0);
         }}
       />
+
       {images.length > 1 && (
         <>
           <button
@@ -213,25 +244,65 @@ function FoodImage({ name, className = "" }) {
             aria-label={`Previous ${name} photo`}
             onClick={(event) => {
               event.stopPropagation();
-              setImageIndex((current) => (current - 1 + images.length) % images.length);
+              setImageIndex(
+                (current) =>
+                  (current - 1 + images.length) % images.length
+              );
             }}
-            style={{ position: "absolute", left: 7, top: "50%", transform: "translateY(-50%)", width: 28, height: 28, border: 0, borderRadius: "50%", background: "rgba(16,15,24,.78)", color: "white", cursor: "pointer" }}
+            style={{
+              position: "absolute",
+              left: 7,
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: 28,
+              height: 28,
+              border: 0,
+              borderRadius: "50%",
+              background: "rgba(16,15,24,.78)",
+              color: "white",
+              cursor: "pointer",
+            }}
           >
             ‹
           </button>
+
           <button
             type="button"
             aria-label={`Next ${name} photo`}
             onClick={(event) => {
               event.stopPropagation();
-              setImageIndex((current) => (current + 1) % images.length);
+              setImageIndex(
+                (current) => (current + 1) % images.length
+              );
             }}
-            style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)", width: 28, height: 28, border: 0, borderRadius: "50%", background: "rgba(16,15,24,.78)", color: "white", cursor: "pointer" }}
+            style={{
+              position: "absolute",
+              right: 7,
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: 28,
+              height: 28,
+              border: 0,
+              borderRadius: "50%",
+              background: "rgba(16,15,24,.78)",
+              color: "white",
+              cursor: "pointer",
+            }}
           >
             ›
           </button>
+
           <span
-            style={{ position: "absolute", right: 8, bottom: 7, padding: "3px 7px", borderRadius: 10, background: "rgba(16,15,24,.78)", color: "white", fontSize: 10 }}
+            style={{
+              position: "absolute",
+              right: 8,
+              bottom: 7,
+              padding: "3px 7px",
+              borderRadius: 10,
+              background: "rgba(16,15,24,.78)",
+              color: "white",
+              fontSize: 10,
+            }}
           >
             {imageIndex + 1}/{images.length}
           </span>
@@ -243,6 +314,7 @@ function FoodImage({ name, className = "" }) {
 
 async function apiRequest(url, options = {}) {
   const response = await fetch(`${API}${url}`, options);
+
   const data = await response.json();
 
   if (!response.ok) {
@@ -310,7 +382,11 @@ const getCityFromMessage = (message) => {
 const features = [
   { icon: "🛡️", title: "AI Allergy Guardian", sub: "Safe Food" },
   { icon: "💰", title: "Smart Budget Optimizer", sub: "Best Deals" },
-  { icon: "🔄", title: "Intelligent Food Replacement", sub: "Always a Choice" },
+  {
+    icon: "🔄",
+    title: "Intelligent Food Replacement",
+    sub: "Always a Choice",
+  },
   { icon: "🌐", title: "Multilingual Genie", sub: "Multiple Languages" },
   { icon: "🚚", title: "Delivery-Time Intelligence", sub: "On-Time Food" },
   { icon: "🔍", title: "Transparent AI Decisions", sub: "Know Why" },
@@ -337,12 +413,12 @@ export default function App() {
   const [orderStatus, setOrderStatus] = useState("");
   const [locationMode, setLocationMode] = useState("");
 
-  // Allergy Guardian profile state.
   const [allergyProfile, setAllergyProfile] = useState({
     allergens: [],
     severity: "moderate",
     avoidTraceAmounts: true,
   });
+
   const [customAllergen, setCustomAllergen] = useState("");
   const [allergyLoading, setAllergyLoading] = useState(false);
   const [allergySaving, setAllergySaving] = useState(false);
@@ -389,9 +465,11 @@ export default function App() {
 
     const loadAllergyProfile = async () => {
       setAllergyLoading(true);
+
       try {
         const data = await apiRequest(`/api/allergies/${USER_ID}`);
         const profile = data.profile || data;
+
         setAllergyProfile({
           allergens: Array.isArray(profile.allergens)
             ? profile.allergens
@@ -430,7 +508,9 @@ export default function App() {
 
         if (!cancelled) {
           const order = data.order || data;
+
           setOrderStatus(order.status || "confirmed");
+
           setActiveOrder((previous) => ({
             ...previous,
             ...order,
@@ -442,6 +522,7 @@ export default function App() {
     };
 
     checkStatus();
+
     const timer = setInterval(checkStatus, 4000);
 
     return () => {
@@ -464,6 +545,7 @@ export default function App() {
   const toggleAllergen = (allergen) => {
     setAllergyProfile((previous) => {
       const exists = previous.allergens.includes(allergen);
+
       return {
         ...previous,
         allergens: exists
@@ -471,12 +553,14 @@ export default function App() {
           : [...previous.allergens, allergen],
       };
     });
+
     setAllergyMessage("");
     setAllergyError("");
   };
 
   const addCustomAllergen = () => {
     const value = customAllergen.trim().toLowerCase();
+
     if (!value) return;
 
     if (
@@ -514,6 +598,7 @@ export default function App() {
       });
 
       const profile = data.profile || data;
+
       setAllergyProfile({
         allergens: Array.isArray(profile.allergens)
           ? profile.allergens
@@ -524,6 +609,7 @@ export default function App() {
             ? Boolean(profile.avoidTraceAmounts)
             : allergyProfile.avoidTraceAmounts,
       });
+
       setAllergyMessage("Your allergy profile has been saved. 🛡️");
     } catch (error) {
       setAllergyError(error.message);
@@ -534,6 +620,7 @@ export default function App() {
 
   const getDishAllergyStatus = (food) => {
     const profileAllergens = allergyProfile.allergens || [];
+
     if (!profileAllergens.length) {
       return {
         status: "Not configured",
@@ -548,17 +635,43 @@ export default function App() {
     const aliases = {
       peanut: ["peanut", "groundnut"],
       "tree nuts": [
-        "tree nut", "tree nuts", "almond", "cashew", "walnut",
-        "pistachio", "pecan", "hazelnut", "macadamia", "brazil nut",
+        "tree nut",
+        "tree nuts",
+        "almond",
+        "cashew",
+        "walnut",
+        "pistachio",
+        "pecan",
+        "hazelnut",
+        "macadamia",
+        "brazil nut",
       ],
       "milk/dairy": [
-        "milk", "dairy", "cheese", "butter", "cream", "ghee",
-        "whey", "casein",
+        "milk",
+        "dairy",
+        "cheese",
+        "butter",
+        "cream",
+        "ghee",
+        "whey",
+        "casein",
       ],
       egg: ["egg"],
       soy: ["soy", "soya"],
-      "wheat/gluten": ["wheat", "gluten", "barley", "rye", "malt"],
-      shellfish: ["shellfish", "prawn", "shrimp", "crab", "lobster"],
+      "wheat/gluten": [
+        "wheat",
+        "gluten",
+        "barley",
+        "rye",
+        "malt",
+      ],
+      shellfish: [
+        "shellfish",
+        "prawn",
+        "shrimp",
+        "crab",
+        "lobster",
+      ],
       fish: ["fish"],
       sesame: ["sesame", "til"],
     };
@@ -567,6 +680,7 @@ export default function App() {
       const terms = aliases[allergen.toLowerCase()] || [
         allergen.toLowerCase(),
       ];
+
       return dishAllergens.some((dishAllergen) =>
         terms.some(
           (term) =>
@@ -584,7 +698,6 @@ export default function App() {
       };
     }
 
-    // An empty or incomplete allergen list is not proof of safety.
     return {
       status: "Unverified",
       detail:
@@ -606,8 +719,10 @@ export default function App() {
       });
 
       await refreshCart();
+
       setActiveOrder(null);
       setOrderStatus("");
+
       addReply(`${food.name} has been added to your cart! 🛒`);
     } catch (error) {
       alert(error.message);
@@ -618,6 +733,7 @@ export default function App() {
 
   const changeQuantity = async (id, change) => {
     const item = cart.find((product) => product.id === id);
+
     if (!item) return;
 
     const quantity = Number(item.quantity) + change;
@@ -657,10 +773,12 @@ export default function App() {
   const removeItem = async (id) => {
     try {
       setCartLoading(true);
+
       await apiRequest(
         `/api/cart/${USER_ID}/remove/${id}`,
         { method: "DELETE" }
       );
+
       await refreshCart();
     } catch (error) {
       alert(error.message);
@@ -674,6 +792,7 @@ export default function App() {
 
   const showCityRestaurants = async (city, query = "") => {
     const params = new URLSearchParams({ city });
+
     if (query) params.set("q", query);
 
     const data = await apiRequest(
@@ -681,6 +800,7 @@ export default function App() {
     );
 
     const results = extractRestaurants(data);
+
     setRestaurants(results);
     setFoods([]);
     setCurrentRestaurant(null);
@@ -734,13 +854,16 @@ export default function App() {
         setRestaurants(results);
         setLocationMode("nearby");
         setActivePage("New Chat");
+
         addReply(
           `I found ${results.length} open restaurants within ${FIRST_RADIUS} km of your current location! 📍`
         );
+
         return;
       }
 
       results = await searchAtRadius(FALLBACK_RADIUS);
+
       setRestaurants(results);
       setLocationMode(results.length ? "nearby-expanded" : "nearby");
       setActivePage("New Chat");
@@ -788,6 +911,7 @@ export default function App() {
   const showMenu = async (restaurant) => {
     try {
       setIsTyping(true);
+
       const data = await apiRequest(
         `/api/restaurants/${restaurant.id}/menu`
       );
@@ -796,6 +920,7 @@ export default function App() {
       setFoods(data.dishes || []);
       setRestaurants([]);
       setActivePage("New Chat");
+
       addReply(
         `Here's the menu at ${restaurant.name}. Choose anything you'd like! 🍽️`
       );
@@ -809,7 +934,9 @@ export default function App() {
   const showBudgetFoods = async () => {
     try {
       setIsTyping(true);
+
       const data = await apiRequest("/api/dishes?max_price=200");
+
       const results = Array.isArray(data)
         ? data
         : data.dishes || [];
@@ -817,6 +944,7 @@ export default function App() {
       setFoods(results);
       setRestaurants([]);
       setCurrentRestaurant(null);
+
       addReply("Here are food options priced at ₹200 or less! 💰");
     } catch (error) {
       addReply(error.message);
@@ -825,8 +953,10 @@ export default function App() {
     }
   };
 
+  // Direct food discovery: typing a dish name is enough.
   const sendMessage = async () => {
     const userText = message.trim();
+
     if (!userText || isTyping || locationLoading) return;
 
     setChat((previous) => [
@@ -842,32 +972,55 @@ export default function App() {
 
     try {
       const nearbyIntent =
-        /\b(nearby|near me|around me|close to me|closest|near my location|restaurants near)\b/.test(lower);
+        /\b(nearby|near me|around me|close to me|closest|near my location|restaurants near)\b/.test(
+          lower
+        );
 
       const restaurantIntent =
-        /\b(show|find|search|recommend|suggest|list|get)\b.*\brestaurants?\b|\brestaurants?\b/.test(lower);
+        /\b(show|find|search|recommend|suggest|list|get)\b.*\brestaurants?\b|\brestaurants?\b/.test(
+          lower
+        );
 
       const menuIntent =
         /\b(menu|view menu|show menu)\b/.test(lower);
 
       const budgetIntent =
-        /\b(under|below|less than)\s*₹?\s*200\b|\bunder 200\b/.test(lower);
+        /\b(under|below|less than)\s*₹?\s*200\b|\bunder 200\b/.test(
+          lower
+        );
 
-      const correctedText = lower.replace(/\bbriyani\b/g, "biryani");
+      const correctedText = lower.replace(
+        /\bbriyani\b/g,
+        "biryani"
+      );
+
       const matchedDish = foods.find((food) => {
         const dishName = normalize(food.name || "");
-        return dishName.length > 2 && correctedText.includes(dishName);
+
+        return (
+          dishName.length > 2 &&
+          correctedText.includes(dishName)
+        );
       });
+
+      const foodKeywords =
+        /\b(biryani|pizza|dosa|burger|noodles|rice|paneer|chicken|idli|vada|upma|pongal|poori|parotta|chapati|roti|meals|thali|sandwich|pasta|soup|salad|dessert|cake|ice cream|uttapam|puri|vada pav|fried rice|momos|pulao|paratha|gulab jamun|samosa|pakora|pav bhaji)\b/;
 
       const foodIntent =
         Boolean(matchedDish) ||
-        /\b(biryani|pizza|dosa|burger|noodles|rice|paneer|chicken|idli|parotta|chapati|roti|meals|thali|sandwich|pasta|soup|salad|dessert|cake|ice cream)\b/.test(correctedText);
+        foodKeywords.test(correctedText);
+
+      if (nearbyIntent) {
+        await showRestaurants();
+        return;
+      }
 
       if (
-        nearbyIntent ||
-        (restaurantIntent && !city && !foodIntent && !menuIntent)
+        restaurantIntent &&
+        !city &&
+        !foodIntent &&
+        !menuIntent
       ) {
-        setIsTyping(false);
         await showRestaurants();
         return;
       }
@@ -892,48 +1045,65 @@ export default function App() {
         return;
       }
 
-      if (
-        foodIntent &&
-        (/\b(find|search|show|recommend|suggest)\b/.test(correctedText) ||
-          correctedText.trim().split(/\s+/).length <= 2 ||
-          budgetIntent ||
-          Boolean(city))
-      ) {
-        const keyword =
-          matchedDish?.name ||
-          correctedText.match(
-            /\b(biryani|pizza|dosa|burger|noodles|rice|paneer|chicken|idli|parotta|chapati|roti|meals|thali|sandwich|pasta|soup|salad|dessert|cake|ice cream)\b/
-          )?.[0] ||
-          "";
+      if (foodIntent) {
+        let keyword = matchedDish?.name || "";
+
+        if (!keyword) {
+          keyword = correctedText
+            .replace(
+              /\b(please|find|search|show|recommend|suggest|get|give|me|some|i want|i need|order|food|nearby|near me)\b/g,
+              " "
+            )
+            .replace(/\s+/g, " ")
+            .trim();
+        }
 
         const params = new URLSearchParams();
+
         if (keyword) params.set("q", keyword);
         if (city) params.set("city", city);
         if (budgetIntent) params.set("max_price", "200");
 
-        const data = await apiRequest(`/api/dishes?${params.toString()}`);
-        const results = Array.isArray(data) ? data : data.dishes || [];
+        const data = await apiRequest(
+          `/api/dishes?${params.toString()}`
+        );
+
+        const results = Array.isArray(data)
+          ? data
+          : data.dishes || [];
 
         setFoods(results);
         setRestaurants([]);
         setCurrentRestaurant(null);
-        addReply(
-          results.length
-            ? `Found ${results.length} dishes matching ${keyword || "your food request"}! 😋`
-            : "I couldn't find matching dishes. Try another dish or change your filters."
-        );
+        setLocationMode(city ? "city" : "");
+        setActivePage("New Chat");
+
+        // Only show a message when no dishes match.
+        // Matching dishes appear directly as visual cards.
+        if (!results.length) {
+          addReply(
+            "No matching dishes found. Try another food name. 💜"
+          );
+        }
+
         return;
       }
 
+      // Non-food questions continue to use the AI chat.
       const data = await apiRequest("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: userText }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: userText,
+        }),
       });
 
       addReply(data.reply || "How can I help you?");
     } catch (error) {
       console.error("Twin Genie error:", error);
+
       addReply(
         `Sorry! I couldn't complete that request. ${error.message} 💜`
       );
@@ -956,6 +1126,7 @@ export default function App() {
       });
 
       const order = data.order;
+
       setActiveOrder(order);
       setOrderStatus(order.status || "confirmed");
       setCart([]);
@@ -1070,10 +1241,11 @@ export default function App() {
               {(isTyping || locationLoading) && (
                 <div className="chat-row genie">
                   <div className="mini-mascot">🧞‍♀️</div>
+
                   <div className="chat-bubble">
                     {locationLoading
                       ? "Finding restaurants near your location... 📍"
-                      : "Twin Genie is thinking... ✨"}
+                      : "Twin Genie is finding your food... ✨"}
                   </div>
                 </div>
               )}
@@ -1095,22 +1267,28 @@ export default function App() {
                     >
                       <div className="restaurant-card-info">
                         <h3>{restaurant.name}</h3>
+
                         <p>
                           📍 {restaurant.city}
                           {restaurant.distance_km != null &&
                             ` · ${Number(restaurant.distance_km).toFixed(1)} km away`}
                         </p>
+
                         <p>
                           ⭐ {restaurant.rating || "New"}
                           {restaurant.cuisine
                             ? ` · ${restaurant.cuisine}`
                             : ""}
                         </p>
+
                         <p>
                           🚚 {restaurant.delivery_time || "Delivery time varies"}
                         </p>
+
                         <p>
-                          {restaurant.is_open ? "🟢 Open now" : "Closed"}
+                          {restaurant.is_open
+                            ? "🟢 Open now"
+                            : "Closed"}
                         </p>
                       </div>
 
@@ -1125,6 +1303,7 @@ export default function App() {
               {currentRestaurant && foods.length > 0 && (
                 <div className="menu-heading">
                   <h2>🍽️ {currentRestaurant.name} Menu</h2>
+
                   <button
                     onClick={() => {
                       setCurrentRestaurant(null);
@@ -1148,6 +1327,7 @@ export default function App() {
                       >
                         <div className="recommendation-image">
                           <FoodImage name={food.name} />
+
                           <label>
                             {food.veg_type === "veg"
                               ? "Veg"
@@ -1159,9 +1339,16 @@ export default function App() {
 
                         <div className="recommendation-details">
                           <h3>{food.name}</h3>
+
                           <strong>₹{food.price}</strong>
-                          <p>Spice level: {food.spice_level ?? "--"}/5</p>
-                          <p>{food.prep_minutes || "--"} min preparation</p>
+
+                          <p>
+                            Spice level: {food.spice_level ?? "--"}/5
+                          </p>
+
+                          <p>
+                            {food.prep_minutes || "--"} min preparation
+                          </p>
 
                           {allergy.status === "Conflict" ? (
                             <div className="allergy-warning">
@@ -1205,9 +1392,11 @@ export default function App() {
                     <button onClick={() => showRestaurants()}>
                       📍 Nearby restaurants
                     </button>
+
                     <button onClick={showBudgetFoods}>
                       💰 Under ₹200
                     </button>
+
                     <button
                       onClick={() => setMessage("Find biryani")}
                     >
@@ -1223,7 +1412,9 @@ export default function App() {
           ) : activePage === "Settings" ? (
             <div className="page-placeholder allergy-settings">
               <div>🛡️</div>
+
               <h2>AI Allergy Guardian</h2>
+
               <p>
                 Add your allergies so Twin Genie can check food choices,
                 cart items and orders against your profile.
@@ -1237,6 +1428,7 @@ export default function App() {
                   onSubmit={saveAllergyProfile}
                 >
                   <h3>My allergens</h3>
+
                   <p>Select every allergen you need to avoid.</p>
 
                   <div className="allergen-options">
@@ -1250,6 +1442,7 @@ export default function App() {
                           checked={allergyProfile.allergens.includes(allergen)}
                           onChange={() => toggleAllergen(allergen)}
                         />
+
                         <span>
                           {ALLERGEN_LABELS[allergen] || allergen}
                         </span>
@@ -1258,6 +1451,7 @@ export default function App() {
                   </div>
 
                   <h3>Add another allergen</h3>
+
                   <div className="custom-allergen-row">
                     <input
                       type="text"
@@ -1267,6 +1461,7 @@ export default function App() {
                       }
                       placeholder="Enter allergen"
                     />
+
                     <button
                       type="button"
                       onClick={addCustomAllergen}
@@ -1278,10 +1473,15 @@ export default function App() {
                   {allergyProfile.allergens.length > 0 && (
                     <div className="selected-allergens">
                       <strong>Selected:</strong>
+
                       <div>
                         {allergyProfile.allergens.map((allergen) => (
-                          <span className="allergen-chip" key={allergen}>
+                          <span
+                            className="allergen-chip"
+                            key={allergen}
+                          >
                             {ALLERGEN_LABELS[allergen] || allergen}
+
                             <button
                               type="button"
                               aria-label={`Remove ${allergen}`}
@@ -1296,6 +1496,7 @@ export default function App() {
                   )}
 
                   <h3>Allergy severity</h3>
+
                   <select
                     value={allergyProfile.severity}
                     onChange={(event) =>
@@ -1321,6 +1522,7 @@ export default function App() {
                         }))
                       }
                     />
+
                     Avoid trace amounts and possible cross-contact
                   </label>
 
@@ -1335,16 +1537,22 @@ export default function App() {
                   </button>
 
                   {allergyMessage && (
-                    <p className="allergy-success">{allergyMessage}</p>
+                    <p className="allergy-success">
+                      {allergyMessage}
+                    </p>
                   )}
+
                   {allergyError && (
-                    <p className="allergy-error">{allergyError}</p>
+                    <p className="allergy-error">
+                      {allergyError}
+                    </p>
                   )}
                 </form>
               )}
 
               <div className="allergy-safety-note">
                 <strong>Important safety information</strong>
+
                 <p>
                   A dish without a listed allergen is not automatically safe.
                   Ingredient lists and kitchen cross-contact may be unknown.
@@ -1352,6 +1560,7 @@ export default function App() {
                   directly with the restaurant, especially for severe
                   allergies. Twin Genie does not replace medical advice.
                 </p>
+
                 <p>
                   Allergy labels are conservative: a known match is a
                   conflict; missing or incomplete information is unverified.
@@ -1363,10 +1572,13 @@ export default function App() {
           ) : (
             <div className="page-placeholder">
               <div>✨</div>
+
               <h2>{activePage}</h2>
+
               <p>
                 Your {activePage.toLowerCase()} section will appear here.
               </p>
+
               <button onClick={() => setActivePage("New Chat")}>
                 Back to New Chat
               </button>
@@ -1424,6 +1636,7 @@ export default function App() {
 
                   <div className="cart-product-info">
                     <h3>{item.name}</h3>
+
                     <strong>₹{item.price}</strong>
 
                     <div className="quantity-control">
@@ -1434,7 +1647,9 @@ export default function App() {
                       >
                         −
                       </button>
+
                       <span>{item.quantity}</span>
+
                       <button
                         type="button"
                         disabled={cartLoading}
@@ -1489,12 +1704,14 @@ export default function App() {
 
           <div className="tracking-status">
             <div className="delivery-illustration">🚚</div>
+
             <div>
               <strong>
                 {activeOrder
                   ? statusLabels[orderStatus] || "Order Confirmed! ✓"
                   : "Waiting for Order"}
               </strong>
+
               <p>
                 {activeOrder
                   ? activeOrder.orderId
@@ -1513,6 +1730,7 @@ export default function App() {
                       : "step-dot"
                   }
                 ></span>
+
                 <p>{step.label}</p>
               </div>
             ))}
@@ -1530,6 +1748,7 @@ export default function App() {
         {features.map((feature) => (
           <div className="feature-card" key={feature.title}>
             <span>{feature.icon}</span>
+
             <div>
               <strong>{feature.title}</strong>
               <p>{feature.sub}</p>
@@ -1540,4 +1759,3 @@ export default function App() {
     </div>
   );
 }
-

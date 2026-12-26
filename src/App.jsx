@@ -12,7 +12,6 @@ const CITIES = [
   "Hyderabad", "Mumbai", "Pune",
 ];
 
-// Expanded allergen library
 const ALLERGEN_OPTIONS = [
   { category: "Nuts", items: ["peanut", "almond", "cashew", "walnut", "pistachio", "hazelnut", "pecan", "macadamia", "brazil nut", "pine nut"] },
   { category: "Dairy", items: ["milk", "dairy", "cheese", "butter", "cream", "ghee", "curd", "yogurt", "paneer", "whey", "casein"] },
@@ -276,7 +275,6 @@ async function fetchCart() {
   return data.items || [];
 }
 
-// Expand common ingredient names to their related allergen terms.
 const ALLERGEN_ALIASES = {
   peanut: ["peanut", "groundnut", "arachis", "peanut oil"],
   almond: ["almond"],
@@ -299,17 +297,17 @@ const ALLERGEN_ALIASES = {
   paneer: ["paneer", "milk"],
   whey: ["whey", "milk"],
   casein: ["casein", "milk"],
-  egg: ["egg", "albumin", "ovalbumin", "mayonnaise"],
+  egg: ["egg", "eggs", "albumin", "ovalbumin", "mayonnaise"],
   soy: ["soy", "soya", "soybean", "tofu", "edamame", "soy sauce"],
   soya: ["soy", "soya", "soybean", "tofu", "edamame"],
   tofu: ["tofu", "soy", "soya"],
-  wheat: ["wheat", "maida", "semolina", "suji", "rava", "atta", "flour", "durum"],
+  wheat: ["wheat", "maida", "semolina", "suji", "rava", "atta", "durum"],
   gluten: ["gluten", "wheat", "barley", "rye", "malt", "seitan"],
   barley: ["barley", "malt", "gluten"],
   rye: ["rye", "gluten"],
   oats: ["oats"],
   semolina: ["semolina", "suji", "rava", "wheat"],
-  maida: ["maida", "wheat", "flour"],
+  maida: ["maida", "wheat"],
   malt: ["malt", "barley", "gluten"],
   shellfish: ["shellfish", "prawn", "shrimp", "crab", "lobster", "oyster", "mussel", "clam"],
   prawn: ["prawn", "shrimp"],
@@ -329,7 +327,7 @@ const ALLERGEN_ALIASES = {
   flaxseed: ["flaxseed", "linseed"],
   coriander: ["coriander", "cilantro", "dhania"],
   cumin: ["cumin", "jeera"],
-  chilli: ["chilli", "chili", "pepper"],
+  chilli: ["chilli", "chili"],
   "black pepper": ["black pepper"],
   celery: ["celery"],
   corn: ["corn", "maize", "corn flour", "corn starch"],
@@ -364,21 +362,106 @@ const ALLERGEN_ALIASES = {
   gelatin: ["gelatin", "gelatine"],
 };
 
+function containsPhrase(text, phrase) {
+  const source = normalize(text);
+  const target = normalize(phrase);
+  if (!source || !target) return false;
+  return (` ${source} `).includes(` ${target} `);
+}
+
 function allergenMatches(profileAllergen, dishAllergens) {
   const allergen = normalize(profileAllergen);
   const terms = ALLERGEN_ALIASES[allergen] || [allergen];
 
-  return dishAllergens.some((dishItem) => {
-    const ingredient = normalize(dishItem);
-    if (!ingredient) return false;
+  return dishAllergens.some((dishItem) =>
+    terms.some((term) => containsPhrase(dishItem, term))
+  );
+}
 
-    return terms.some((term) => {
-      const normalizedTerm = normalize(term);
-      return ingredient === normalizedTerm ||
-        ingredient.includes(normalizedTerm) ||
-        normalizedTerm.includes(ingredient);
-    });
-  });
+function getDishSearchText(food) {
+  const ingredients = Array.isArray(food.ingredients)
+    ? food.ingredients.map((item) =>
+        typeof item === "string"
+          ? item
+          : item?.name || item?.ingredient || ""
+      )
+    : typeof food.ingredients === "string"
+      ? [food.ingredients]
+      : [];
+
+  const allergens = Array.isArray(food.allergens)
+    ? food.allergens.map((item) =>
+        typeof item === "string"
+          ? item
+          : item?.name || item?.allergen || ""
+      )
+    : [];
+
+  return normalize([
+    food.name,
+    food.description,
+    food.category,
+    food.cuisine,
+    ...ingredients,
+    ...allergens,
+  ].join(" "));
+}
+
+function getDishIngredientList(food) {
+  const ingredients = Array.isArray(food.ingredients)
+    ? food.ingredients.map((item) =>
+        typeof item === "string"
+          ? item
+          : item?.name || item?.ingredient || ""
+      )
+    : typeof food.ingredients === "string"
+      ? food.ingredients.split(/[,;|]/)
+      : [];
+
+  const allergens = Array.isArray(food.allergens)
+    ? food.allergens.map((item) =>
+        typeof item === "string"
+          ? item
+          : item?.name || item?.allergen || ""
+      )
+    : [];
+
+  return [...ingredients, ...allergens].filter(Boolean);
+}
+
+function getIngredientSearchTerm(message) {
+  const text = normalize(message);
+
+  const knownIngredients = [
+    ...new Set([
+      ...ALLERGEN_OPTIONS.flatMap((group) => group.items),
+      "mushroom", "mushrooms", "paneer", "biryani", "dosa",
+      "chicken", "potato", "tomato", "onion", "garlic",
+    ]),
+  ].sort((a, b) => b.length - a.length);
+
+  for (const ingredient of knownIngredients) {
+    const singular = ingredient.endsWith("s")
+      ? ingredient.slice(0, -1)
+      : ingredient;
+
+    if (
+      containsPhrase(text, ingredient) ||
+      (singular !== ingredient && containsPhrase(text, singular))
+    ) {
+      return singular;
+    }
+  }
+
+  const customAllergens = (window.__twinGenieAllergens || [])
+    .map(normalize)
+    .sort((a, b) => b.length - a.length);
+
+  for (const allergen of customAllergens) {
+    if (allergen && containsPhrase(text, allergen)) return allergen;
+  }
+
+  return null;
 }
 
 export default function App() {
@@ -446,12 +529,14 @@ export default function App() {
       try {
         const data = await apiRequest(`/api/allergies/${USER_ID}`);
         const profile = data.profile || data;
-        setAllergyProfile({
+        const loadedProfile = {
           allergens: Array.isArray(profile.allergens) ? profile.allergens : [],
           severity: profile.severity || "moderate",
           avoidTraceAmounts: profile.avoidTraceAmounts !== undefined
             ? Boolean(profile.avoidTraceAmounts) : true,
-        });
+        };
+        setAllergyProfile(loadedProfile);
+        window.__twinGenieAllergens = loadedProfile.allergens;
       } catch (error) {
         console.error("Allergy profile loading error:", error);
         setAllergyError("Could not load your allergy profile. Check that the backend is running.");
@@ -464,6 +549,10 @@ export default function App() {
     loadCart();
     loadAllergyProfile();
   }, []);
+
+  useEffect(() => {
+    window.__twinGenieAllergens = allergyProfile.allergens;
+  }, [allergyProfile.allergens]);
 
   useEffect(() => {
     if (!activeOrder?.orderId) return undefined;
@@ -554,13 +643,16 @@ export default function App() {
       });
 
       const profile = data.profile || data;
-      setAllergyProfile({
+      const savedProfile = {
         allergens: Array.isArray(profile.allergens)
           ? profile.allergens : allergyProfile.allergens,
         severity: profile.severity || allergyProfile.severity,
         avoidTraceAmounts: profile.avoidTraceAmounts !== undefined
           ? Boolean(profile.avoidTraceAmounts) : allergyProfile.avoidTraceAmounts,
-      });
+      };
+
+      setAllergyProfile(savedProfile);
+      window.__twinGenieAllergens = savedProfile.allergens;
       setAllergyMessage("Your allergy profile has been saved. 🛡️");
     } catch (error) {
       setAllergyError(error.message);
@@ -579,10 +671,7 @@ export default function App() {
       };
     }
 
-    const dishAllergens = Array.isArray(food.allergens)
-      ? food.allergens.map((item) => String(item))
-      : [];
-
+    const dishAllergens = getDishIngredientList(food);
     const conflicts = profileAllergens.filter((allergen) =>
       allergenMatches(allergen, dishAllergens)
     );
@@ -590,13 +679,13 @@ export default function App() {
     if (conflicts.length) {
       return {
         status: "Conflict",
-        detail: `Listed allergen match: ${conflicts.join(", ")}`,
+        detail: `Listed ingredient match: ${conflicts.join(", ")}`,
       };
     }
 
     return {
       status: "Unverified",
-      detail: "No matching allergen was listed, but ingredients and kitchen cross-contact have not been confirmed.",
+      detail: "No matching allergen was found in the available data. Ingredient completeness and kitchen cross-contact have not been confirmed.",
     };
   };
 
@@ -609,6 +698,11 @@ export default function App() {
     }
 
     if (allergy.status === "Unverified") {
+      if (allergyProfile.severity === "severe") {
+        alert("Twin Genie blocked this unverified dish because your allergy severity is set to severe. Please confirm ingredients and cross-contact directly with the restaurant.");
+        return;
+      }
+
       const proceed = window.confirm(
         "Allergy status is UNVERIFIED.\n\nThe available ingredient information does not confirm that this dish is safe. Please verify with the restaurant before proceeding.\n\nDo you still want to continue?"
       );
@@ -792,6 +886,49 @@ export default function App() {
     }
   };
 
+  const searchIngredientFoods = async (ingredient, city = null) => {
+    const data = await apiRequest("/api/dishes");
+    const allFoods = Array.isArray(data) ? data : data.dishes || [];
+
+    const terms = ALLERGEN_ALIASES[normalize(ingredient)] || [ingredient];
+    const results = allFoods.filter((food) => {
+      const searchText = getDishSearchText(food);
+      const nameAndDescription = normalize([
+        food.name,
+        food.description,
+        food.category,
+        food.cuisine,
+      ].join(" "));
+
+      return terms.some((term) =>
+        containsPhrase(searchText, term) ||
+        containsPhrase(nameAndDescription, term)
+      );
+    });
+
+    const cityResults = city
+      ? results.filter((food) => {
+          const restaurant = restaurants.find(
+            (item) => String(item.id) === String(food.restaurant_id)
+          );
+          return !restaurant ||
+            normalize(restaurant.city) === normalize(city);
+        })
+      : results;
+
+    setFoods(cityResults);
+    setRestaurants([]);
+    setCurrentRestaurant(null);
+    setLocationMode(city ? "city" : "");
+    setActivePage("New Chat");
+
+    if (cityResults.length) {
+      addReply(`I found ${cityResults.length} dishes containing or mentioning ${ingredient}. Check each dish's Allergy Guardian status before ordering. 🍄`);
+    } else {
+      addReply(`I couldn't find ${ingredient} dishes in the currently available menu dataset. Try another ingredient or search term. 💜`);
+    }
+  };
+
   const sendMessage = async () => {
     const userText = message.trim();
     if (!userText || isTyping || locationLoading) return;
@@ -809,13 +946,16 @@ export default function App() {
       const menuIntent = /\b(menu|view menu|show menu)\b/.test(lower);
       const budgetIntent = /\b(under|below|less than)\s*₹?\s*200\b|\bunder 200\b/.test(lower);
 
+      const ingredient = getIngredientSearchTerm(userText);
+
       const correctedText = lower.replace(/\bbriyani\b/g, "biryani");
       const matchedDish = foods.find((food) => {
         const dishName = normalize(food.name || "");
         return dishName.length > 2 && correctedText.includes(dishName);
       });
 
-      const foodKeywords = /\b(biryani|pizza|dosa|burger|noodles|rice|paneer|chicken|idli|vada|upma|pongal|poori|parotta|chapati|roti|meals|thali|sandwich|pasta|soup|salad|dessert|cake|ice cream|uttapam|puri|vada pav|fried rice|momos|pulao|paratha|gulab jamun|samosa|pakora|pav bhaji)\b/;
+      const foodKeywords = /\b(biryani|pizza|dosa|burger|noodles|rice|paneer|chicken|idli|vada|upma|pongal|poori|parotta|chapati|roti|meals|thali|sandwich|pasta|soup|salad|dessert|cake|ice cream|uttapam|puri|vada pav|fried rice|momos|pulao|paratha|gulab jamun|samosa|pakora|pav bhaji|mushroom|mushrooms|tomato|potato|onion|garlic|corn|peas|chickpea|lentil|spinach|broccoli)\b/;
+
       const foodIntent = Boolean(matchedDish) || foodKeywords.test(correctedText);
 
       if (nearbyIntent) {
@@ -845,6 +985,12 @@ export default function App() {
 
       if (menuIntent && currentRestaurant) {
         await showMenu(currentRestaurant);
+        return;
+      }
+
+      // Ingredient searches are handled locally, not sent to Groq.
+      if (ingredient && /\b(containing|contains|with|include|including|made with|having|dish|dishes|food|find|show|search|recommend|suggest|some|any)\b/.test(lower)) {
+        await searchIngredientFoods(ingredient, city);
         return;
       }
 
@@ -1048,8 +1194,8 @@ export default function App() {
                             </div>
                           )}
 
-                          <button onClick={() => addToCart(food)} disabled={cartLoading || allergy.status === "Conflict"}>
-                            {allergy.status === "Conflict" ? "Avoid - Allergy Conflict" : "Add to Cart"}
+                          <button onClick={() => addToCart(food)} disabled={cartLoading || allergy.status === "Conflict" || (allergy.status === "Unverified" && allergyProfile.severity === "severe")}>
+                            {allergy.status === "Conflict" ? "Avoid - Allergy Conflict" : allergy.status === "Unverified" && allergyProfile.severity === "severe" ? "Blocked - Unverified" : "Add to Cart"}
                           </button>
                         </div>
                       </article>
@@ -1063,6 +1209,7 @@ export default function App() {
                   <button onClick={() => showRestaurants()}>📍 Nearby restaurants</button>
                   <button onClick={showBudgetFoods}>💰 Under ₹300</button>
                   <button onClick={() => setMessage("Find biryani")}>🍚 Find biryani</button>
+                  <button onClick={() => setMessage("Find mushroom containing dishes")}>🍄 Find mushroom dishes</button>
                 </div>
               )}
 
@@ -1113,7 +1260,7 @@ export default function App() {
                     />
                     <button type="button" onClick={addCustomAllergen}>Add</button>
                   </div>
-                  <p className="allergy-helper-text">You can add any ingredient or allergen that is not in the list. There is no fixed limit.</p>
+                  <p className="allergy-helper-text">You can add any ingredient or allergen that is not in the list. There is no fixed limit in the app interface.</p>
 
                   {allergyProfile.allergens.length > 0 && (
                     <div className="selected-allergens">

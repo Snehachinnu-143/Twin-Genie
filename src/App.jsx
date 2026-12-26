@@ -7,10 +7,7 @@ const USER_ID = "test-user";
 const FIRST_RADIUS = 10;
 const FALLBACK_RADIUS = 25;
 
-const CITIES = [
-  "Bengaluru", "Chennai", "Delhi",
-  "Hyderabad", "Mumbai", "Pune",
-];
+const CITIES = ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"];
 
 const ALLERGEN_OPTIONS = [
   { category: "Nuts", items: ["peanut", "almond", "cashew", "walnut", "pistachio", "hazelnut", "pecan", "macadamia", "brazil nut", "pine nut"] },
@@ -287,7 +284,6 @@ const ALLERGEN_ALIASES = {
   "brazil nut": ["brazil nut"],
   "pine nut": ["pine nut", "pignoli"],
 
-  // Milk includes common dairy ingredients such as paneer.
   milk: ["milk", "dairy", "lactose", "casein", "whey", "milk powder", "paneer", "cheese", "butter", "cream", "ghee", "curd", "yogurt"],
   dairy: ["milk", "dairy", "cheese", "butter", "cream", "ghee", "curd", "yogurt", "paneer", "whey", "casein"],
   cheese: ["cheese", "milk"],
@@ -427,7 +423,9 @@ function getDishIngredientList(food) {
           ? item
           : item?.name || item?.allergen || ""
       )
-    : [];
+    : typeof food.allergens === "string"
+      ? food.allergens.split(/[,;|]/)
+      : [];
 
   return [...ingredients, ...allergens].filter(Boolean);
 }
@@ -496,6 +494,7 @@ function isIngredientSearchRequest(message, ingredient) {
 
 export default function App() {
   const [foods, setFoods] = useState([]);
+  const [allDishes, setAllDishes] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
   const [currentRestaurant, setCurrentRestaurant] = useState(null);
   const [cart, setCart] = useState([]);
@@ -538,7 +537,9 @@ export default function App() {
     const loadFoods = async () => {
       try {
         const data = await apiRequest("/api/dishes");
-        setFoods(Array.isArray(data) ? data : data.dishes || []);
+        const dishes = Array.isArray(data) ? data : data.dishes || [];
+        setFoods(dishes);
+        setAllDishes(dishes);
       } catch (error) {
         console.error("Food loading error:", error);
       } finally {
@@ -691,13 +692,12 @@ export default function App() {
     }
   };
 
-  // Only show a warning when a selected allergy matches listed dish ingredients.
-  // Missing ingredient data does not create an unverified warning on the card.
+  // Check every selected allergen against the available ingredient data.
   const getDishAllergyStatus = (food) => {
     const profileAllergens = allergyProfile.allergens || [];
 
     if (!profileAllergens.length) {
-      return { status: "Clear", detail: "" };
+      return { status: "Clear", detail: "", conflicts: [] };
     }
 
     const dishAllergens = getDishIngredientList(food);
@@ -706,22 +706,47 @@ export default function App() {
     );
 
     if (conflicts.length) {
+      const labels = conflicts.map(
+        (item) => ALLERGEN_LABELS[item] || item
+      );
+
       return {
         status: "Conflict",
-        detail: `Listed ingredient match: ${conflicts.join(", ")}`,
+        conflicts,
+        detail: `Listed ingredient match: ${labels.join(", ")}`,
       };
     }
 
-    return { status: "Clear", detail: "" };
+    return { status: "Clear", detail: "", conflicts: [] };
   };
 
-  // A matching allergy triggers a confirmation warning, not an automatic block.
+  // Find the full dish data even if the user has searched for something else.
+  const getCartItemAllergyStatus = (item) => {
+    const catalogFood = allDishes.find(
+      (food) => String(food.id) === String(item.id)
+    );
+
+    const combinedFood = catalogFood
+      ? {
+          ...catalogFood,
+          ...item,
+          ingredients: catalogFood.ingredients ?? item.ingredients,
+          allergens: catalogFood.allergens ?? item.allergens,
+        }
+      : item;
+
+    return getDishAllergyStatus(combinedFood);
+  };
+
+  // Ask for confirmation instead of automatically blocking a matching dish.
   const addToCart = async (food) => {
+    if (cartLoading) return;
+
     const allergy = getDishAllergyStatus(food);
 
     if (allergy.status === "Conflict") {
       const proceed = window.confirm(
-        `⚠️ Allergy conflict\n\n${allergy.detail}\n\nThis dish contains an ingredient matching your selected allergy.\n\nThis is an allergy warning. Do you still want to continue?`
+        `⚠️ ALLERGY WARNING\n\n${allergy.detail}\n\nThis dish has a listed ingredient matching your saved allergy profile. Confirm ingredients and cross-contact with the restaurant.\n\nDo you still want to continue?`
       );
 
       if (!proceed) return;
@@ -878,8 +903,18 @@ export default function App() {
     try {
       setIsTyping(true);
       const data = await apiRequest(`/api/restaurants/${restaurant.id}/menu`);
+      const menuDishes = data.dishes || [];
+      setAllDishes((previous) => {
+        const merged = [...previous];
+        menuDishes.forEach((dish) => {
+          if (!merged.some((item) => String(item.id) === String(dish.id))) {
+            merged.push(dish);
+          }
+        });
+        return merged;
+      });
       setCurrentRestaurant(data.restaurant || restaurant);
-      setFoods(data.dishes || []);
+      setFoods(menuDishes);
       setRestaurants([]);
       setActivePage("New Chat");
       addReply(`Here's the menu at ${restaurant.name}. Choose anything you'd like! 🍽️`);
@@ -895,6 +930,7 @@ export default function App() {
       setIsTyping(true);
       const data = await apiRequest("/api/dishes");
       const results = Array.isArray(data) ? data : data.dishes || [];
+      setAllDishes(results);
       setFoods(results);
       setRestaurants([]);
       setCurrentRestaurant(null);
@@ -909,6 +945,7 @@ export default function App() {
   const searchIngredientFoods = async (ingredient, city = null) => {
     const data = await apiRequest("/api/dishes");
     const allFoods = Array.isArray(data) ? data : data.dishes || [];
+    setAllDishes(allFoods);
 
     const normalizedIngredient = normalize(ingredient);
     const terms = ALLERGEN_ALIASES[normalizedIngredient] || [normalizedIngredient];
@@ -1025,6 +1062,15 @@ export default function App() {
         const results = Array.isArray(data) ? data : data.dishes || [];
 
         setFoods(results);
+        setAllDishes((previous) => {
+          const merged = [...previous];
+          results.forEach((dish) => {
+            if (!merged.some((item) => String(item.id) === String(dish.id))) {
+              merged.push(dish);
+            }
+          });
+          return merged;
+        });
         setRestaurants([]);
         setCurrentRestaurant(null);
         setLocationMode(city ? "city" : "");
@@ -1052,6 +1098,25 @@ export default function App() {
     if (!cart.length) {
       alert("Please add food to your cart first!");
       return;
+    }
+
+    const cartConflicts = cart
+      .map((item) => ({
+        name: item.name,
+        allergy: getCartItemAllergyStatus(item),
+      }))
+      .filter((item) => item.allergy.status === "Conflict");
+
+    if (cartConflicts.length) {
+      const warningText = cartConflicts.map(
+        (item) => `${item.name}: ${item.allergy.detail}`
+      ).join("\n");
+
+      const proceed = window.confirm(
+        `⚠️ ALLERGY WARNING\n\nThe following cart items match your saved allergy profile:\n\n${warningText}\n\nPlease confirm ingredients and cross-contact with the restaurant. Do you still want to place this order?`
+      );
+
+      if (!proceed) return;
     }
 
     try {
@@ -1170,6 +1235,7 @@ export default function App() {
                 <div className="recommendation-grid">
                   {foods.map((food) => {
                     const allergy = getDishAllergyStatus(food);
+
                     return (
                       <article className="recommendation-card" key={food.id}>
                         <div className="recommendation-image">
@@ -1325,29 +1391,47 @@ export default function App() {
       <aside className="right-sidebar">
         <section className="cart-panel">
           <h2>🛒 Your Cart ({totalItems} items)</h2>
+
           {cart.length === 0 ? (
             <div className="empty-cart"><span>🥗</span><p>Your cart is waiting for something delicious!</p></div>
           ) : (
             <div className="cart-items">
-              {cart.map((item) => (
-                <div className="cart-product" key={item.id}>
-                  <div className="cart-product-image"><FoodImage name={item.name} /></div>
-                  <div className="cart-product-info">
-                    <h3>{item.name}</h3>
-                    <strong>₹{item.price}</strong>
-                    <div className="quantity-control">
-                      <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, -1)}>−</button>
-                      <span>{item.quantity}</span>
-                      <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, 1)}>+</button>
+              {cart.map((item) => {
+                const allergy = getCartItemAllergyStatus(item);
+
+                return (
+                  <div className="cart-product" key={item.id}>
+                    <div className="cart-product-image">
+                      <FoodImage name={item.name} />
                     </div>
+
+                    <div className="cart-product-info">
+                      <h3>{item.name}</h3>
+                      <strong>₹{item.price}</strong>
+
+                      {allergy.status === "Conflict" && (
+                        <div className="allergy-warning">
+                          <strong>⚠️ Allergy conflict</strong>
+                          <p>{allergy.detail}</p>
+                        </div>
+                      )}
+
+                      <div className="quantity-control">
+                        <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, -1)}>−</button>
+                        <span>{item.quantity}</span>
+                        <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, 1)}>+</button>
+                      </div>
+                    </div>
+
+                    <button className="delete-button" type="button" disabled={cartLoading} onClick={() => removeItem(item.id)}>🗑️</button>
                   </div>
-                  <button className="delete-button" type="button" disabled={cartLoading} onClick={() => removeItem(item.id)}>🗑️</button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           <div className="cart-total"><strong>Total</strong><strong>₹{totalPrice}</strong></div>
+
           <button className="place-order-button" onClick={placeOrder} disabled={orderLoading || cartLoading || cart.length === 0}>
             {orderLoading ? "Placing Order..." : "Place Order 🚀"}
           </button>

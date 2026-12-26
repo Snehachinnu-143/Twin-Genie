@@ -262,7 +262,7 @@ const getCityFromMessage = (message) => {
 };
 
 const features = [
-  { icon: "🛡️", title: "AI Allergy Guardian", sub: "Safe Food" },
+  { icon: "🛡️", title: "AI Allergy Guardian", sub: "Food Allergy Alerts" },
   { icon: "💰", title: "Smart Budget Optimizer", sub: "Best Deals" },
   { icon: "🔄", title: "Intelligent Food Replacement", sub: "Always a Choice" },
   { icon: "🌐", title: "Multilingual Genie", sub: "Multiple Languages" },
@@ -286,7 +286,9 @@ const ALLERGEN_ALIASES = {
   macadamia: ["macadamia"],
   "brazil nut": ["brazil nut"],
   "pine nut": ["pine nut", "pignoli"],
-  milk: ["milk", "dairy", "lactose", "casein", "whey", "milk powder"],
+
+  // Milk includes common dairy ingredients such as paneer.
+  milk: ["milk", "dairy", "lactose", "casein", "whey", "milk powder", "paneer", "cheese", "butter", "cream", "ghee", "curd", "yogurt"],
   dairy: ["milk", "dairy", "cheese", "butter", "cream", "ghee", "curd", "yogurt", "paneer", "whey", "casein"],
   cheese: ["cheese", "milk"],
   butter: ["butter", "milk"],
@@ -297,6 +299,7 @@ const ALLERGEN_ALIASES = {
   paneer: ["paneer", "milk"],
   whey: ["whey", "milk"],
   casein: ["casein", "milk"],
+
   egg: ["egg", "eggs", "albumin", "ovalbumin", "mayonnaise"],
   soy: ["soy", "soya", "soybean", "tofu", "edamame", "soy sauce"],
   soya: ["soy", "soya", "soybean", "tofu", "edamame"],
@@ -429,7 +432,6 @@ function getDishIngredientList(food) {
   return [...ingredients, ...allergens].filter(Boolean);
 }
 
-// Explicit ingredient list for food searches.
 const FOOD_INGREDIENTS = [
   "paneer", "mushroom", "mushrooms", "chicken",
   "biryani", "dosa", "idli", "potato", "tomato",
@@ -689,14 +691,13 @@ export default function App() {
     }
   };
 
+  // Only show a warning when a selected allergy matches listed dish ingredients.
+  // Missing ingredient data does not create an unverified warning on the card.
   const getDishAllergyStatus = (food) => {
     const profileAllergens = allergyProfile.allergens || [];
 
     if (!profileAllergens.length) {
-      return {
-        status: "Not configured",
-        detail: "Add your allergies in Settings to enable personal checks.",
-      };
+      return { status: "Clear", detail: "" };
     }
 
     const dishAllergens = getDishIngredientList(food);
@@ -711,39 +712,30 @@ export default function App() {
       };
     }
 
-    return {
-      status: "Unverified",
-      detail: "No matching allergen was found in the available data. Ingredient completeness and kitchen cross-contact have not been confirmed.",
-    };
+    return { status: "Clear", detail: "" };
   };
 
+  // A matching allergy triggers a confirmation warning, not an automatic block.
   const addToCart = async (food) => {
     const allergy = getDishAllergyStatus(food);
 
     if (allergy.status === "Conflict") {
-      alert(`Twin Genie blocked this item because of your allergy profile.\n${allergy.detail}`);
-      return;
-    }
-
-    if (allergy.status === "Unverified") {
-      if (allergyProfile.severity === "severe") {
-        alert("Twin Genie blocked this unverified dish because your allergy severity is set to severe. Please confirm ingredients and cross-contact directly with the restaurant.");
-        return;
-      }
-
       const proceed = window.confirm(
-        "Allergy status is UNVERIFIED.\n\nThe available ingredient information does not confirm that this dish is safe. Please verify with the restaurant before proceeding.\n\nDo you still want to continue?"
+        `⚠️ Allergy conflict\n\n${allergy.detail}\n\nThis dish contains an ingredient matching your selected allergy.\n\nThis is an allergy warning. Do you still want to continue?`
       );
+
       if (!proceed) return;
     }
 
     try {
       setCartLoading(true);
+
       await apiRequest(`/api/cart/${USER_ID}/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dish_id: food.id, quantity: 1 }),
       });
+
       await refreshCart();
       setActiveOrder(null);
       setOrderStatus("");
@@ -923,7 +915,6 @@ export default function App() {
 
     const results = allFoods.filter((food) => {
       const searchText = getDishSearchText(food);
-
       return terms.some((term) => containsPhrase(searchText, term));
     });
 
@@ -944,7 +935,7 @@ export default function App() {
     setActivePage("New Chat");
 
     if (cityResults.length) {
-      addReply(`I found ${cityResults.length} dishes containing or mentioning ${ingredient}. Check each dish's Allergy Guardian status before ordering. 🍽️`);
+      addReply(`I found ${cityResults.length} dishes containing or mentioning ${ingredient}. Check Allergy Guardian alerts before ordering. 🍽️`);
     } else {
       addReply(`I couldn't find ${ingredient} dishes in the currently available menu dataset. The search checked dish names, descriptions, categories, cuisines, ingredients and allergen fields. Try another ingredient or search term. 💜`);
     }
@@ -970,8 +961,6 @@ export default function App() {
       const ingredient = getIngredientSearchTerm(userText);
       const ingredientSearchIntent = isIngredientSearchRequest(userText, ingredient);
 
-      // IMPORTANT: Ingredient searches are handled BEFORE generic food intent
-      // and BEFORE the AI chat endpoint.
       if (ingredientSearchIntent) {
         await searchIngredientFoods(ingredient, city);
         return;
@@ -1063,13 +1052,6 @@ export default function App() {
     if (!cart.length) {
       alert("Please add food to your cart first!");
       return;
-    }
-
-    if (allergyProfile.allergens.length) {
-      const proceed = window.confirm(
-        "Before placing your order, please confirm that you have checked all ingredients and possible cross-contact with the restaurant. Twin Genie cannot independently verify restaurant preparation practices.\n\nContinue to place the order?"
-      );
-      if (!proceed) return;
     }
 
     try {
@@ -1200,25 +1182,15 @@ export default function App() {
                           <p>Spice level: {food.spice_level ?? "--"}/5</p>
                           <p>{food.prep_minutes || "--"} min preparation</p>
 
-                          {allergy.status === "Conflict" ? (
+                          {allergy.status === "Conflict" && (
                             <div className="allergy-warning">
                               <strong>⚠️ Allergy conflict</strong>
                               <p>{allergy.detail}</p>
                             </div>
-                          ) : allergy.status === "Unverified" ? (
-                            <div className="allergy-unverified">
-                              <strong>ⓘ Allergy status unverified</strong>
-                              <p>{allergy.detail}</p>
-                            </div>
-                          ) : (
-                            <div className="allergy-unverified">
-                              <strong>🛡️ Allergy Guardian</strong>
-                              <p>{allergy.detail}</p>
-                            </div>
                           )}
 
-                          <button onClick={() => addToCart(food)} disabled={cartLoading || allergy.status === "Conflict" || (allergy.status === "Unverified" && allergyProfile.severity === "severe")}>
-                            {allergy.status === "Conflict" ? "Avoid - Allergy Conflict" : allergy.status === "Unverified" && allergyProfile.severity === "severe" ? "Blocked - Unverified" : "Add to Cart"}
+                          <button onClick={() => addToCart(food)} disabled={cartLoading}>
+                            Add to Cart
                           </button>
                         </div>
                       </article>
@@ -1330,7 +1302,7 @@ export default function App() {
               <div className="allergy-safety-note">
                 <strong>Important safety information</strong>
                 <p>A dish without a listed allergen is not automatically safe. Ingredient lists and kitchen cross-contact may be unknown. Always confirm ingredients and food preparation practices directly with the restaurant, especially for severe allergies. Twin Genie does not replace medical advice.</p>
-                <p>Allergy labels are conservative: a known match is a conflict; missing or incomplete information is unverified. A custom allergen is saved in your profile, but ingredient matching depends on the ingredient data available for each dish.</p>
+                <p>A known ingredient match triggers a warning. No match in the available data does not guarantee that a dish is allergen-free.</p>
               </div>
             </div>
           ) : (

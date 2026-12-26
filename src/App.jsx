@@ -529,6 +529,7 @@ export default function App() {
   const totalItems = cart.reduce(
     (sum, item) => sum + Number(item.quantity || 0), 0
   );
+
   const totalPrice = cart.reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0
   );
@@ -560,12 +561,14 @@ export default function App() {
       try {
         const data = await apiRequest(`/api/allergies/${USER_ID}`);
         const profile = data.profile || data;
+
         const loadedProfile = {
           allergens: Array.isArray(profile.allergens) ? profile.allergens : [],
           severity: profile.severity || "moderate",
           avoidTraceAmounts: profile.avoidTraceAmounts !== undefined
             ? Boolean(profile.avoidTraceAmounts) : true,
         };
+
         setAllergyProfile(loadedProfile);
         window.__twinGenieAllergens = loadedProfile.allergens;
       } catch (error) {
@@ -604,6 +607,7 @@ export default function App() {
 
     checkStatus();
     const timer = setInterval(checkStatus, 4000);
+
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -629,6 +633,7 @@ export default function App() {
           : [...previous.allergens, allergen],
       };
     });
+
     setAllergyMessage("");
     setAllergyError("");
   };
@@ -674,6 +679,7 @@ export default function App() {
       });
 
       const profile = data.profile || data;
+
       const savedProfile = {
         allergens: Array.isArray(profile.allergens)
           ? profile.allergens : allergyProfile.allergens,
@@ -692,35 +698,48 @@ export default function App() {
     }
   };
 
-  // Check every selected allergen against the available ingredient data.
+  // Check every selected allergen against the available dish ingredients.
   const getDishAllergyStatus = (food) => {
     const profileAllergens = allergyProfile.allergens || [];
 
     if (!profileAllergens.length) {
-      return { status: "Clear", detail: "", conflicts: [] };
-    }
-
-    const dishAllergens = getDishIngredientList(food);
-    const conflicts = profileAllergens.filter((allergen) =>
-      allergenMatches(allergen, dishAllergens)
-    );
-
-    if (conflicts.length) {
-      const labels = conflicts.map(
-        (item) => ALLERGEN_LABELS[item] || item
-      );
-
       return {
-        status: "Conflict",
-        conflicts,
-        detail: `Listed ingredient match: ${labels.join(", ")}`,
+        status: "Clear",
+        detail: "",
+        conflicts: [],
+        unchecked: [],
       };
     }
 
-    return { status: "Clear", detail: "", conflicts: [] };
+    const dishIngredients = getDishIngredientList(food);
+
+    const conflicts = profileAllergens.filter((allergen) =>
+      allergenMatches(allergen, dishIngredients)
+    );
+
+    const labels = (items) =>
+      items.map((item) => ALLERGEN_LABELS[normalize(item)] || item);
+
+    if (conflicts.length) {
+      return {
+        status: "Conflict",
+        conflicts,
+        unchecked: profileAllergens.filter(
+          (item) => !conflicts.some((match) => normalize(match) === normalize(item))
+        ),
+        detail: `Matching allergens: ${labels(conflicts).join(", ")}`,
+      };
+    }
+
+    return {
+      status: "NoMatch",
+      conflicts: [],
+      unchecked: profileAllergens,
+      detail: `No listed ingredient match found for: ${labels(profileAllergens).join(", ")}.`,
+    };
   };
 
-  // Find the full dish data even if the user has searched for something else.
+  // Retrieve full dish information for cart items.
   const getCartItemAllergyStatus = (item) => {
     const catalogFood = allDishes.find(
       (food) => String(food.id) === String(item.id)
@@ -738,7 +757,7 @@ export default function App() {
     return getDishAllergyStatus(combinedFood);
   };
 
-  // Ask for confirmation instead of automatically blocking a matching dish.
+  // Confirm before adding a dish with a detected allergy conflict.
   const addToCart = async (food) => {
     if (cartLoading) return;
 
@@ -746,7 +765,7 @@ export default function App() {
 
     if (allergy.status === "Conflict") {
       const proceed = window.confirm(
-        `⚠️ ALLERGY WARNING\n\n${allergy.detail}\n\nThis dish has a listed ingredient matching your saved allergy profile. Confirm ingredients and cross-contact with the restaurant.\n\nDo you still want to continue?`
+        `⚠️ ALLERGY WARNING\n\n${allergy.detail}\n\nThis dish has a listed ingredient matching your saved allergy profile. Please verify ingredients and cross-contact with the restaurant.\n\nDo you still want to continue?`
       );
 
       if (!proceed) return;
@@ -758,7 +777,10 @@ export default function App() {
       await apiRequest(`/api/cart/${USER_ID}/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dish_id: food.id, quantity: 1 }),
+        body: JSON.stringify({
+          dish_id: food.id,
+          quantity: 1,
+        }),
       });
 
       await refreshCart();
@@ -775,6 +797,7 @@ export default function App() {
   const changeQuantity = async (id, change) => {
     const item = cart.find((product) => product.id === id);
     if (!item) return;
+
     const quantity = Number(item.quantity) + change;
 
     if (quantity > 20) {
@@ -784,8 +807,11 @@ export default function App() {
 
     try {
       setCartLoading(true);
+
       if (quantity <= 0) {
-        await apiRequest(`/api/cart/${USER_ID}/remove/${id}`, { method: "DELETE" });
+        await apiRequest(`/api/cart/${USER_ID}/remove/${id}`, {
+          method: "DELETE",
+        });
       } else {
         await apiRequest(`/api/cart/${USER_ID}/update`, {
           method: "PUT",
@@ -793,6 +819,7 @@ export default function App() {
           body: JSON.stringify({ dish_id: id, quantity }),
         });
       }
+
       await refreshCart();
     } catch (error) {
       alert(error.message);
@@ -804,7 +831,11 @@ export default function App() {
   const removeItem = async (id) => {
     try {
       setCartLoading(true);
-      await apiRequest(`/api/cart/${USER_ID}/remove/${id}`, { method: "DELETE" });
+
+      await apiRequest(`/api/cart/${USER_ID}/remove/${id}`, {
+        method: "DELETE",
+      });
+
       await refreshCart();
     } catch (error) {
       alert(error.message);
@@ -822,6 +853,7 @@ export default function App() {
 
     const data = await apiRequest(`/api/restaurants?${params}`);
     const results = extractRestaurants(data);
+
     setRestaurants(results);
     setFoods([]);
     setCurrentRestaurant(null);
@@ -853,7 +885,9 @@ export default function App() {
           lng: String(location.lng),
           radiusKm: String(radius),
         });
+
         if (query) params.set("q", query);
+
         const data = await apiRequest(`/api/restaurants?${params}`);
         return extractRestaurants(data);
       };
@@ -878,10 +912,16 @@ export default function App() {
         : `I couldn't find open restaurants within ${FALLBACK_RADIUS} km. Try searching in a city. 💜`);
     } catch (error) {
       console.error("Restaurant search error:", error);
-      const city = window.prompt(`I couldn't access your GPS location.\nEnter a city:\n${CITIES.join(", ")}`);
+
+      const city = window.prompt(
+        `I couldn't access your GPS location.\nEnter a city:\n${CITIES.join(", ")}`
+      );
 
       if (city) {
-        const matchedCity = CITIES.find((item) => item.toLowerCase() === city.trim().toLowerCase());
+        const matchedCity = CITIES.find(
+          (item) => item.toLowerCase() === city.trim().toLowerCase()
+        );
+
         if (matchedCity) {
           try {
             await showCityRestaurants(matchedCity, query);
@@ -902,21 +942,27 @@ export default function App() {
   const showMenu = async (restaurant) => {
     try {
       setIsTyping(true);
+
       const data = await apiRequest(`/api/restaurants/${restaurant.id}/menu`);
       const menuDishes = data.dishes || [];
+
       setAllDishes((previous) => {
         const merged = [...previous];
+
         menuDishes.forEach((dish) => {
           if (!merged.some((item) => String(item.id) === String(dish.id))) {
             merged.push(dish);
           }
         });
+
         return merged;
       });
+
       setCurrentRestaurant(data.restaurant || restaurant);
       setFoods(menuDishes);
       setRestaurants([]);
       setActivePage("New Chat");
+
       addReply(`Here's the menu at ${restaurant.name}. Choose anything you'd like! 🍽️`);
     } catch (error) {
       addReply(`I couldn't load this menu: ${error.message}`);
@@ -928,12 +974,15 @@ export default function App() {
   const showBudgetFoods = async () => {
     try {
       setIsTyping(true);
+
       const data = await apiRequest("/api/dishes");
       const results = Array.isArray(data) ? data : data.dishes || [];
+
       setAllDishes(results);
       setFoods(results);
       setRestaurants([]);
       setCurrentRestaurant(null);
+
       addReply("Here are food options priced under ₹300! 💰");
     } catch (error) {
       addReply(error.message);
@@ -945,6 +994,7 @@ export default function App() {
   const searchIngredientFoods = async (ingredient, city = null) => {
     const data = await apiRequest("/api/dishes");
     const allFoods = Array.isArray(data) ? data : data.dishes || [];
+
     setAllDishes(allFoods);
 
     const normalizedIngredient = normalize(ingredient);
@@ -960,6 +1010,7 @@ export default function App() {
           const restaurant = restaurants.find(
             (item) => String(item.id) === String(food.restaurant_id)
           );
+
           return !restaurant ||
             normalize(restaurant.city) === normalize(city);
         })
@@ -982,7 +1033,11 @@ export default function App() {
     const userText = message.trim();
     if (!userText || isTyping || locationLoading) return;
 
-    setChat((previous) => [...previous, { type: "user", text: userText }]);
+    setChat((previous) => [
+      ...previous,
+      { type: "user", text: userText },
+    ]);
+
     setMessage("");
     setIsTyping(true);
 
@@ -1004,6 +1059,7 @@ export default function App() {
       }
 
       const correctedText = lower.replace(/\bbriyani\b/g, "biryani");
+
       const matchedDish = foods.find((food) => {
         const dishName = normalize(food.name || "");
         return dishName.length > 2 && correctedText.includes(dishName);
@@ -1054,6 +1110,7 @@ export default function App() {
         }
 
         const params = new URLSearchParams();
+
         if (keyword) params.set("q", keyword);
         if (city) params.set("city", city);
         if (budgetIntent) params.set("max_price", "200");
@@ -1062,21 +1119,28 @@ export default function App() {
         const results = Array.isArray(data) ? data : data.dishes || [];
 
         setFoods(results);
+
         setAllDishes((previous) => {
           const merged = [...previous];
+
           results.forEach((dish) => {
             if (!merged.some((item) => String(item.id) === String(dish.id))) {
               merged.push(dish);
             }
           });
+
           return merged;
         });
+
         setRestaurants([]);
         setCurrentRestaurant(null);
         setLocationMode(city ? "city" : "");
         setActivePage("New Chat");
 
-        if (!results.length) addReply("No matching dishes found. Try another food name. 💜");
+        if (!results.length) {
+          addReply("No matching dishes found. Try another food name. 💜");
+        }
+
         return;
       }
 
@@ -1085,6 +1149,7 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: userText }),
       });
+
       addReply(data.reply || "How can I help you?");
     } catch (error) {
       console.error("Twin Genie error:", error);
@@ -1121,11 +1186,17 @@ export default function App() {
 
     try {
       setOrderLoading(true);
-      const data = await apiRequest(`/api/orders/${USER_ID}`, { method: "POST" });
+
+      const data = await apiRequest(`/api/orders/${USER_ID}`, {
+        method: "POST",
+      });
+
       const order = data.order;
+
       setActiveOrder(order);
       setOrderStatus(order.status || "confirmed");
       setCart([]);
+
       alert(`Order placed successfully! 🎉\nOrder ID: ${order.orderId}`);
     } catch (error) {
       alert(error.message);
@@ -1148,12 +1219,44 @@ export default function App() {
     { key: "delivered", label: "Delivered" },
   ];
 
-  const statusIndex = trackingSteps.findIndex((step) => step.key === orderStatus);
+  const statusIndex = trackingSteps.findIndex(
+    (step) => step.key === orderStatus
+  );
+
+  // Shared allergy warning used on food cards and cart items.
+  const renderAllergyWarning = (allergy) => {
+    if (allergy.status === "Clear") return null;
+
+    if (allergy.status === "Conflict") {
+      return (
+        <div className="allergy-warning">
+          <strong>⚠️ Allergy conflict detected</strong>
+          <p>{allergy.detail}</p>
+          <p>
+            This dish has a listed ingredient matching your saved allergy profile.
+            Verify the ingredients and possible cross-contact directly with the restaurant.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="allergy-warning">
+        <strong>🛡️ Allergy profile checked</strong>
+        <p>{allergy.detail}</p>
+        <p>
+          No listed match does not guarantee safety. Ingredient completeness
+          and kitchen cross-contact have not been confirmed.
+        </p>
+      </div>
+    );
+  };
 
   return (
     <div className="twin-app">
       <aside className="sidebar">
         <div className="mascot">🧞‍♀️</div>
+
         <div className="sidebar-brand">
           <h1>Twin Genie</h1>
           <p>Your Personal AI Food-Ordering Assistant ✨</p>
@@ -1166,7 +1269,11 @@ export default function App() {
             ["♡", "Favourites"],
             ["⚙", "Settings"],
           ].map(([icon, name]) => (
-            <button key={name} className={activePage === name ? "side-link selected" : "side-link"} onClick={() => setActivePage(name)}>
+            <button
+              key={name}
+              className={activePage === name ? "side-link selected" : "side-link"}
+              onClick={() => setActivePage(name)}
+            >
               <span>{icon}</span>{name}
             </button>
           ))}
@@ -1178,13 +1285,22 @@ export default function App() {
           <div className="promo-food">🍔</div>
           <span>✨</span>
         </div>
+
         <div className="sidebar-bottom">Made with 💜 for food lovers</div>
       </aside>
 
       <main className="chat-area">
         <header className="chat-topbar">
-          <div className="online-status"><span className="online-dot"></span>Online</div>
-          <button className="speak-button" onClick={() => alert("Voice ordering coming soon!")}>🎙 Speak</button>
+          <div className="online-status">
+            <span className="online-dot"></span>Online
+          </div>
+
+          <button
+            className="speak-button"
+            onClick={() => alert("Voice ordering coming soon!")}
+          >
+            🎙 Speak
+          </button>
         </header>
 
         <section className="conversation">
@@ -1192,33 +1308,59 @@ export default function App() {
             <>
               {chat.map((item, index) => (
                 <div className={`chat-row ${item.type}`} key={index}>
-                  {item.type === "genie" && <div className="mini-mascot">🧞‍♀️</div>}
+                  {item.type === "genie" && (
+                    <div className="mini-mascot">🧞‍♀️</div>
+                  )}
+
                   <div className="chat-bubble">{item.text}</div>
-                  {item.type === "user" && <div className="user-avatar">👤</div>}
+
+                  {item.type === "user" && (
+                    <div className="user-avatar">👤</div>
+                  )}
                 </div>
               ))}
 
               {(isTyping || locationLoading) && (
                 <div className="chat-row genie">
                   <div className="mini-mascot">🧞‍♀️</div>
-                  <div className="chat-bubble">{locationLoading ? "Finding restaurants near your location... 📍" : "Twin Genie is finding your food... ✨"}</div>
+                  <div className="chat-bubble">
+                    {locationLoading
+                      ? "Finding restaurants near your location... 📍"
+                      : "Twin Genie is finding your food... ✨"}
+                  </div>
                 </div>
               )}
 
               {restaurants.length > 0 && (
                 <div className="restaurant-results">
                   <h2>📍 Restaurants near you</h2>
-                  {locationMode === "nearby-expanded" && <p className="results-note">Expanded search: within 25 km, nearest first.</p>}
+
+                  {locationMode === "nearby-expanded" && (
+                    <p className="results-note">
+                      Expanded search: within 25 km, nearest first.
+                    </p>
+                  )}
+
                   {restaurants.map((restaurant) => (
                     <article className="restaurant-card" key={restaurant.id}>
                       <div className="restaurant-card-info">
                         <h3>{restaurant.name}</h3>
-                        <p>📍 {restaurant.city}{restaurant.distance_km != null && ` · ${Number(restaurant.distance_km).toFixed(1)} km away`}</p>
-                        <p>⭐ {restaurant.rating || "New"}{restaurant.cuisine ? ` · ${restaurant.cuisine}` : ""}</p>
+                        <p>
+                          📍 {restaurant.city}
+                          {restaurant.distance_km != null &&
+                            ` · ${Number(restaurant.distance_km).toFixed(1)} km away`}
+                        </p>
+                        <p>
+                          ⭐ {restaurant.rating || "New"}
+                          {restaurant.cuisine ? ` · ${restaurant.cuisine}` : ""}
+                        </p>
                         <p>🚚 {restaurant.delivery_time || "Delivery time varies"}</p>
                         <p>{restaurant.is_open ? "🟢 Open now" : "Closed"}</p>
                       </div>
-                      <button onClick={() => showMenu(restaurant)}>View Menu →</button>
+
+                      <button onClick={() => showMenu(restaurant)}>
+                        View Menu →
+                      </button>
                     </article>
                   ))}
                 </div>
@@ -1227,7 +1369,12 @@ export default function App() {
               {currentRestaurant && foods.length > 0 && (
                 <div className="menu-heading">
                   <h2>🍽️ {currentRestaurant.name} Menu</h2>
-                  <button onClick={() => { setCurrentRestaurant(null); setFoods([]); }}>Back to restaurants</button>
+                  <button onClick={() => {
+                    setCurrentRestaurant(null);
+                    setFoods([]);
+                  }}>
+                    Back to restaurants
+                  </button>
                 </div>
               )}
 
@@ -1240,23 +1387,29 @@ export default function App() {
                       <article className="recommendation-card" key={food.id}>
                         <div className="recommendation-image">
                           <FoodImage name={food.name} />
-                          <label>{food.veg_type === "veg" ? "Veg" : food.veg_type === "egg" ? "Egg" : "Non-Veg"}</label>
+                          <label>
+                            {food.veg_type === "veg"
+                              ? "Veg"
+                              : food.veg_type === "egg"
+                                ? "Egg"
+                                : "Non-Veg"}
+                          </label>
                         </div>
+
                         <div className="recommendation-details">
                           <h3>{food.name}</h3>
                           <strong>₹{food.price}</strong>
                           <p>Spice level: {food.spice_level ?? "--"}/5</p>
                           <p>{food.prep_minutes || "--"} min preparation</p>
 
-                          {allergy.status === "Conflict" && (
-                            <div className="allergy-warning">
-                              <strong>⚠️ Allergy conflict</strong>
-                              <p>{allergy.detail}</p>
-                            </div>
-                          )}
+                          {allergyProfile.allergens.length > 0 &&
+                            renderAllergyWarning(allergy)}
 
-                          <button onClick={() => addToCart(food)} disabled={cartLoading}>
-                            Add to Cart
+                          <button
+                            onClick={() => addToCart(food)}
+                            disabled={cartLoading}
+                          >
+                            {cartLoading ? "Please wait..." : "Add to Cart"}
                           </button>
                         </div>
                       </article>
@@ -1267,10 +1420,18 @@ export default function App() {
 
               {!restaurants.length && !foods.length && !loadingFoods && (
                 <div className="suggestion-buttons">
-                  <button onClick={() => showRestaurants()}>📍 Nearby restaurants</button>
-                  <button onClick={showBudgetFoods}>💰 Under ₹300</button>
-                  <button onClick={() => setMessage("Find biryani")}>🍚 Find biryani</button>
-                  <button onClick={() => setMessage("Find mushroom containing dishes")}>🍄 Find mushroom dishes</button>
+                  <button onClick={() => showRestaurants()}>
+                    📍 Nearby restaurants
+                  </button>
+                  <button onClick={showBudgetFoods}>
+                    💰 Under ₹300
+                  </button>
+                  <button onClick={() => setMessage("Find biryani")}>
+                    🍚 Find biryani
+                  </button>
+                  <button onClick={() => setMessage("Find mushroom containing dishes")}>
+                    🍄 Find mushroom dishes
+                  </button>
                 </div>
               )}
 
@@ -1280,25 +1441,39 @@ export default function App() {
             <div className="page-placeholder allergy-settings">
               <div>🛡️</div>
               <h2>AI Allergy Guardian</h2>
-              <p>Add your allergies so Twin Genie can check food choices, cart items and orders against your profile.</p>
+              <p>
+                Add your allergies so Twin Genie can check food choices,
+                cart items and orders against your profile.
+              </p>
 
-              {allergyLoading ? <p>Loading your allergy profile...</p> : (
+              {allergyLoading ? (
+                <p>Loading your allergy profile...</p>
+              ) : (
                 <form className="allergy-form" onSubmit={saveAllergyProfile}>
                   <h3>My allergens</h3>
-                  <p>Select every allergen you need to avoid. You can also type any other allergen below.</p>
+                  <p>
+                    Select every allergen you need to avoid.
+                    You can also type any other allergen below.
+                  </p>
 
                   {ALLERGEN_OPTIONS.map((group) => (
                     <div className="allergen-group" key={group.category}>
                       <h4>{group.category}</h4>
+
                       <div className="allergen-options">
                         {group.items.map((allergen) => (
                           <label className="allergen-option" key={allergen}>
                             <input
                               type="checkbox"
-                              checked={allergyProfile.allergens.some((item) => normalize(item) === normalize(allergen))}
+                              checked={allergyProfile.allergens.some(
+                                (item) => normalize(item) === normalize(allergen)
+                              )}
                               onChange={() => toggleAllergen(allergen)}
                             />
-                            <span>{ALLERGEN_LABELS[allergen] || allergen.replace(/\b\w/g, (letter) => letter.toUpperCase())}</span>
+                            <span>
+                              {ALLERGEN_LABELS[allergen] ||
+                                allergen.replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                            </span>
                           </label>
                         ))}
                       </div>
@@ -1306,6 +1481,7 @@ export default function App() {
                   ))}
 
                   <h3>Add your own allergen</h3>
+
                   <div className="custom-allergen-row">
                     <input
                       type="text"
@@ -1319,18 +1495,34 @@ export default function App() {
                       }}
                       placeholder="Type any allergy or ingredient..."
                     />
-                    <button type="button" onClick={addCustomAllergen}>Add</button>
+
+                    <button type="button" onClick={addCustomAllergen}>
+                      Add
+                    </button>
                   </div>
-                  <p className="allergy-helper-text">You can add any ingredient or allergen that is not in the list. There is no fixed limit in the app interface.</p>
+
+                  <p className="allergy-helper-text">
+                    You can add any ingredient or allergen that is not in the list.
+                    There is no fixed limit in the app interface.
+                  </p>
 
                   {allergyProfile.allergens.length > 0 && (
                     <div className="selected-allergens">
-                      <strong>Selected allergens ({allergyProfile.allergens.length}):</strong>
+                      <strong>
+                        Selected allergens ({allergyProfile.allergens.length}):
+                      </strong>
+
                       <div>
                         {allergyProfile.allergens.map((allergen) => (
                           <span className="allergen-chip" key={allergen}>
-                            {ALLERGEN_LABELS[allergen] || allergen}
-                            <button type="button" aria-label={`Remove ${allergen}`} onClick={() => toggleAllergen(allergen)}>×</button>
+                            {ALLERGEN_LABELS[normalize(allergen)] || allergen}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${allergen}`}
+                              onClick={() => toggleAllergen(allergen)}
+                            >
+                              ×
+                            </button>
                           </span>
                         ))}
                       </div>
@@ -1338,9 +1530,15 @@ export default function App() {
                   )}
 
                   <h3>Allergy severity</h3>
+
                   <select
                     value={allergyProfile.severity}
-                    onChange={(event) => setAllergyProfile((previous) => ({ ...previous, severity: event.target.value }))}
+                    onChange={(event) =>
+                      setAllergyProfile((previous) => ({
+                        ...previous,
+                        severity: event.target.value,
+                      }))
+                    }
                   >
                     <option value="mild">Mild</option>
                     <option value="moderate">Moderate</option>
@@ -1351,24 +1549,48 @@ export default function App() {
                     <input
                       type="checkbox"
                       checked={allergyProfile.avoidTraceAmounts}
-                      onChange={(event) => setAllergyProfile((previous) => ({ ...previous, avoidTraceAmounts: event.target.checked }))}
+                      onChange={(event) =>
+                        setAllergyProfile((previous) => ({
+                          ...previous,
+                          avoidTraceAmounts: event.target.checked,
+                        }))
+                      }
                     />
                     Avoid trace amounts and possible cross-contact
                   </label>
 
-                  <button className="save-allergy-button" type="submit" disabled={allergySaving}>
+                  <button
+                    className="save-allergy-button"
+                    type="submit"
+                    disabled={allergySaving}
+                  >
                     {allergySaving ? "Saving Profile..." : "Save Allergy Profile 🛡️"}
                   </button>
 
-                  {allergyMessage && <p className="allergy-success">{allergyMessage}</p>}
-                  {allergyError && <p className="allergy-error">{allergyError}</p>}
+                  {allergyMessage && (
+                    <p className="allergy-success">{allergyMessage}</p>
+                  )}
+
+                  {allergyError && (
+                    <p className="allergy-error">{allergyError}</p>
+                  )}
                 </form>
               )}
 
               <div className="allergy-safety-note">
                 <strong>Important safety information</strong>
-                <p>A dish without a listed allergen is not automatically safe. Ingredient lists and kitchen cross-contact may be unknown. Always confirm ingredients and food preparation practices directly with the restaurant, especially for severe allergies. Twin Genie does not replace medical advice.</p>
-                <p>A known ingredient match triggers a warning. No match in the available data does not guarantee that a dish is allergen-free.</p>
+                <p>
+                  A dish without a listed allergen is not automatically safe.
+                  Ingredient lists and kitchen cross-contact may be unknown.
+                  Always confirm ingredients and food preparation practices
+                  directly with the restaurant, especially for severe allergies.
+                  Twin Genie does not replace medical advice.
+                </p>
+                <p>
+                  A known ingredient match triggers a warning.
+                  No match in the available data does not guarantee that a dish
+                  is allergen-free.
+                </p>
               </div>
             </div>
           ) : (
@@ -1376,15 +1598,41 @@ export default function App() {
               <div>✨</div>
               <h2>{activePage}</h2>
               <p>Your {activePage.toLowerCase()} section will appear here.</p>
-              <button onClick={() => setActivePage("New Chat")}>Back to New Chat</button>
+              <button onClick={() => setActivePage("New Chat")}>
+                Back to New Chat
+              </button>
             </div>
           )}
         </section>
 
-        <form className="message-input-area" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-          <button type="button" className="mic-button" onClick={() => alert("Voice feature coming soon!")}>🎙</button>
-          <input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Type or speak your order..." />
-          <button type="submit" className="send-button" disabled={isTyping || locationLoading}>➤</button>
+        <form
+          className="message-input-area"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendMessage();
+          }}
+        >
+          <button
+            type="button"
+            className="mic-button"
+            onClick={() => alert("Voice feature coming soon!")}
+          >
+            🎙
+          </button>
+
+          <input
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder="Type or speak your order..."
+          />
+
+          <button
+            type="submit"
+            className="send-button"
+            disabled={isTyping || locationLoading}
+          >
+            ➤
+          </button>
         </form>
       </main>
 
@@ -1393,7 +1641,10 @@ export default function App() {
           <h2>🛒 Your Cart ({totalItems} items)</h2>
 
           {cart.length === 0 ? (
-            <div className="empty-cart"><span>🥗</span><p>Your cart is waiting for something delicious!</p></div>
+            <div className="empty-cart">
+              <span>🥗</span>
+              <p>Your cart is waiting for something delicious!</p>
+            </div>
           ) : (
             <div className="cart-items">
               {cart.map((item) => {
@@ -1409,56 +1660,102 @@ export default function App() {
                       <h3>{item.name}</h3>
                       <strong>₹{item.price}</strong>
 
-                      {allergy.status === "Conflict" && (
-                        <div className="allergy-warning">
-                          <strong>⚠️ Allergy conflict</strong>
-                          <p>{allergy.detail}</p>
-                        </div>
-                      )}
+                      {allergyProfile.allergens.length > 0 &&
+                        renderAllergyWarning(allergy)}
 
                       <div className="quantity-control">
-                        <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, -1)}>−</button>
+                        <button
+                          type="button"
+                          disabled={cartLoading}
+                          onClick={() => changeQuantity(item.id, -1)}
+                        >
+                          −
+                        </button>
+
                         <span>{item.quantity}</span>
-                        <button type="button" disabled={cartLoading} onClick={() => changeQuantity(item.id, 1)}>+</button>
+
+                        <button
+                          type="button"
+                          disabled={cartLoading}
+                          onClick={() => changeQuantity(item.id, 1)}
+                        >
+                          +
+                        </button>
                       </div>
                     </div>
 
-                    <button className="delete-button" type="button" disabled={cartLoading} onClick={() => removeItem(item.id)}>🗑️</button>
+                    <button
+                      className="delete-button"
+                      type="button"
+                      disabled={cartLoading}
+                      onClick={() => removeItem(item.id)}
+                    >
+                      🗑️
+                    </button>
                   </div>
                 );
               })}
             </div>
           )}
 
-          <div className="cart-total"><strong>Total</strong><strong>₹{totalPrice}</strong></div>
+          <div className="cart-total">
+            <strong>Total</strong>
+            <strong>₹{totalPrice}</strong>
+          </div>
 
-          <button className="place-order-button" onClick={placeOrder} disabled={orderLoading || cartLoading || cart.length === 0}>
+          <button
+            className="place-order-button"
+            onClick={placeOrder}
+            disabled={orderLoading || cartLoading || cart.length === 0}
+          >
             {orderLoading ? "Placing Order..." : "Place Order 🚀"}
           </button>
 
           {allergyProfile.allergens.length > 0 && (
-            <p className="cart-allergy-note">🛡️ Your saved allergy profile is active. Please verify ingredients and possible cross-contact with the restaurant before ordering.</p>
+            <p className="cart-allergy-note">
+              🛡️ Your saved allergy profile is active. Please verify ingredients
+              and possible cross-contact with the restaurant before ordering.
+            </p>
           )}
         </section>
 
         <section className="tracking-panel">
           <h2>Order Tracking</h2>
+
           <div className="tracking-status">
             <div className="delivery-illustration">🚚</div>
             <div>
-              <strong>{activeOrder ? statusLabels[orderStatus] || "Order Confirmed! ✓" : "Waiting for Order"}</strong>
-              <p>{activeOrder ? activeOrder.orderId : "Your order will appear here"}</p>
+              <strong>
+                {activeOrder
+                  ? statusLabels[orderStatus] || "Order Confirmed! ✓"
+                  : "Waiting for Order"}
+              </strong>
+              <p>
+                {activeOrder
+                  ? activeOrder.orderId
+                  : "Your order will appear here"}
+              </p>
             </div>
           </div>
+
           <div className="tracking-steps">
             {trackingSteps.map((step, index) => (
               <div className="tracking-step" key={step.key}>
-                <span className={activeOrder && statusIndex >= index ? "step-dot completed" : "step-dot"}></span>
+                <span
+                  className={
+                    activeOrder && statusIndex >= index
+                      ? "step-dot completed"
+                      : "step-dot"
+                  }
+                ></span>
                 <p>{step.label}</p>
               </div>
             ))}
           </div>
-          <div className="delivery-time">Status: {activeOrder ? orderStatus || "Checking..." : "--"}</div>
+
+          <div className="delivery-time">
+            Status: {activeOrder ? orderStatus || "Checking..." : "--"}
+          </div>
         </section>
       </aside>
 
@@ -1466,7 +1763,10 @@ export default function App() {
         {features.map((feature) => (
           <div className="feature-card" key={feature.title}>
             <span>{feature.icon}</span>
-            <div><strong>{feature.title}</strong><p>{feature.sub}</p></div>
+            <div>
+              <strong>{feature.title}</strong>
+              <p>{feature.sub}</p>
+            </div>
           </div>
         ))}
       </footer>
